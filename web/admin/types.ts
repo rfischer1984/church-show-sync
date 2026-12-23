@@ -1,0 +1,298 @@
+// Shapes of the server's answers that the admin page reads.
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  admin: boolean;
+  disabled: boolean;
+}
+
+export interface Me {
+  user: User;
+  device_id: string;
+}
+
+export interface Login {
+  token: string;
+  user: User;
+}
+
+export interface Health {
+  ok: boolean;
+  version: string;
+}
+
+export interface Account extends User {
+  devices: number;
+  storage_used: number;
+  created: number;
+}
+
+export interface AccountCreated {
+  user: User;
+  password: string | null;
+}
+
+export interface PasswordSet {
+  password: string | null;
+}
+
+export interface Release {
+  app: string;
+  platform: string;
+  version: string;
+  file_name: string;
+  size: number;
+  published: number;
+}
+
+export interface Published {
+  app: string;
+  version: string;
+  platforms: string[];
+}
+
+export interface Team {
+  id: string;
+  name: string;
+}
+
+export interface Teams {
+  teams: Team[];
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  lead: boolean;
+  disabled?: boolean;
+}
+
+export interface TeamMembers {
+  members: TeamMember[];
+}
+
+export interface TeamService {
+  id: string;
+  name: string;
+  date?: string;
+  time?: string;
+  team_id: string;
+  team_name: string;
+  owner_id: string;
+  owner_name: string;
+}
+
+export interface TeamServices {
+  services: TeamService[];
+}
+
+export type Permission = 'view' | 'comment' | 'edit';
+
+export interface ServicePermissions {
+  owner_id: string;
+  members: { id: string; name: string; permission: Permission }[];
+}
+
+export interface ServiceEvent {
+  action: string;
+  display_name: string;
+  created_at: number;
+}
+
+export interface ServiceActivity {
+  events: ServiceEvent[];
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+}
+
+export interface Share {
+  space_id: string;
+  owner: Person;
+  folders: Folder[];
+  members: Person[];
+}
+
+/** A signed-in computer: what the Devices list and a computer's page both have. */
+export interface DeviceBase {
+  id: string;
+  name: string;
+  app: string;
+  account: Person;
+  created: number;
+  last_seen: number;
+}
+
+export interface AdminDevice extends DeviceBase {
+  /** What the computer last reported (Church Show 0.81.0 or later for os and free_bytes). */
+  version: string | null;
+  os: string | null;
+  free_bytes: number | null;
+}
+
+export interface AdminDevices {
+  devices: AdminDevice[];
+}
+
+/** What a computer last told the server about itself; each field is null until it reports it. */
+export interface DeviceInfo {
+  version: string | null;
+  os: string | null;
+  arch: string | null;
+  free_bytes: number | null;
+  free_at: number | null;
+  ip: string | null;
+  ip_at: number | null;
+}
+
+/** Whether the computer checked in after the latest change (`changed`, null when there's none). */
+export interface SyncStatus {
+  up_to_date: boolean;
+  changed: number | null;
+}
+
+export interface AdminDeviceDetails extends DeviceBase {
+  /** Everything the computer reported; null until it reports anything. */
+  info: DeviceInfo | null;
+  /** When this computer last sent library changes, and how many in that minute. */
+  last_sync: { at: number; changes: number } | null;
+  personal_library: boolean;
+  personal_status: SyncStatus | null;
+  shared: { owner: Person; folders: string[]; status: SyncStatus }[];
+  teams: { id: string; name: string; lead: boolean; status: SyncStatus }[];
+}
+
+export interface AdminShow {
+  id: string;
+  name: string;
+  date?: string;
+  time?: string;
+  team_id: string;
+  team_name: string;
+  owner_id: string;
+  owner_name: string;
+  revision: number;
+  updated_at: number;
+  updated_by: string;
+  versions: number;
+  files: number;
+  size: number;
+}
+
+export interface AdminShows {
+  shows: AdminShow[];
+}
+
+export interface AdminShowDetails extends AdminShow {
+  history: { revision: number; updated_at: number; updated_by: string }[];
+  attachments: { name: string; size: number }[];
+  activity: ServiceEvent[];
+}
+
+export interface ServiceComputer extends AdminDevice {
+  online: boolean;
+  ready: boolean;
+}
+
+/** Service Mode while it's on. */
+export interface ServiceSession {
+  started: number;
+  ends: number;
+  started_by: string;
+}
+
+/** The Service Mode page's state. `session` is null while Service Mode is off. */
+export interface ServiceMode {
+  session: ServiceSession | null;
+  checked: number;
+  show: AdminShow | null;
+  computers: ServiceComputer[];
+  /** The team's computers not seen in `stale_days` days, which aren't counted. */
+  stale: number;
+  stale_days: number;
+}
+
+/** A computer or account on the Sync Activity page. `id` is missing when the server has only the name. */
+export interface ActivityRef {
+  id?: string;
+  name: string;
+}
+
+export type ActivityKind = 'library' | 'save' | 'restore' | 'show' | 'comment' | 'signin' | 'signout' | 'release' | 'service-mode' | 'backup' | 'settings';
+
+/** One line on the Sync Activity page, as the server recorded it. */
+export interface ActivityEvent {
+  at: number;
+  kind: ActivityKind;
+  device?: ActivityRef;
+  account?: ActivityRef;
+  text: string;
+  /** A page address such as #devices/{id} or #shows/{team}/{id}. */
+  link?: string;
+}
+
+export interface ActivityPage {
+  events: ActivityEvent[];
+  /** The `before` that asks for older events, when there may be more. */
+  next_before?: number;
+}
+
+export type SettingKey = 'quota_mb' | 'max_upload_mb' | 'backup_keep' | 'service_mode_hours' | 'stale_days' | 'activity_days' | 'device_days';
+
+/** One setting on the Settings page. `setup` is its value without one saved here. */
+export interface SettingInfo {
+  value: number;
+  /** `value` as the page shows it: "10 GB", "No limit", "3 hours". */
+  value_words: string;
+  source: 'saved' | 'env' | 'default';
+  setup: number;
+  /** Where `setup` comes from, also when a value is saved: the setup file or the default. */
+  setup_source: 'env' | 'default';
+  setup_words: string;
+  default: number;
+  min: number;
+  max: number;
+  /** 0 means no limit. */
+  no_limit: boolean;
+  /** The environment variable in the server's setup file, when it has one. */
+  env?: string;
+  updated?: number;
+  updated_by?: string;
+}
+
+export interface BackupFile {
+  name: string;
+  size: number;
+  created: number;
+  /** Made with Back Up Now (kept apart from the nightly backups). */
+  manual: boolean;
+}
+
+export interface BackupsInfo {
+  folder: string;
+  /** Newest first. */
+  files: BackupFile[];
+  running: boolean;
+}
+
+export interface SettingsPage {
+  settings: Record<SettingKey, SettingInfo>;
+  storage: { used: number; largest: number; accounts: number };
+  backups: BackupsInfo;
+}
+
+export interface BackupMade {
+  backup: BackupFile;
+  backups: BackupsInfo;
+}

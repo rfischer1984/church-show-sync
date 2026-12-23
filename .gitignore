@@ -1,0 +1,27 @@
+# Built programs
+/suite-sync
+/suite-sync.exe
+/dist/
+node_modules/
+
+# Server data: accounts, password hashes and everyone's files
+/data/
+/backups/
+*.sqlite
+*.sqlite-*
+restore.sqlite
+
+# Settings and keys
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# App release files
+*.tar
+*.dmg
+*.exe
+
+.DS_Store
+.impeccable/

@@ -1,0 +1,67 @@
+// The Dashboard: the server's status and counts from its own data.
+
+import { $, messenger } from './dom.js';
+import { api, load, type Current } from './api.js';
+import { count, isOnline } from './format.js';
+import { loadReleases, onReleases } from './releases.js';
+import type { Account, AdminDevices, Health, Teams } from './types.js';
+
+const dashSay = messenger($('dash-msg'));
+
+/** Asks the server for its version; it answers without signing in. */
+export async function loadHealth(): Promise<void> {
+  const status = $('server-status');
+  let version = '';
+  let online = false;
+  try {
+    const res = await fetch('/health', { cache: 'no-store' });
+    const health = (await res.json()) as Health;
+    online = res.ok && health.ok;
+    version = health.version;
+  } catch {
+    online = false;
+  }
+  status.classList.toggle('green', online);
+  status.classList.toggle('red', !online);
+  status.textContent = online ? 'Online' : 'Can\'t reach the server';
+  $('server-address').textContent = location.host;
+  for (const box of document.querySelectorAll<HTMLElement>('[data-version]')) {
+    box.textContent = !version ? '' : box.dataset.version === 'plain' ? version : 'Version ' + version;
+  }
+}
+
+function stat(name: string, value: string, note = ''): void {
+  $('stat-' + name).textContent = value;
+  $('stat-' + name + '-note').textContent = note;
+}
+
+async function loadCounts(current: Current): Promise<void> {
+  const [accounts, teams, devices] = await Promise.all([
+    api<Account[]>('GET', '/v1/admin/accounts'),
+    api<Teams>('GET', '/v1/admin/teams'),
+    api<AdminDevices>('GET', '/v1/admin/devices'),
+  ]);
+  if (!current()) return;
+  const off = accounts.filter(account => account.disabled).length;
+  const admins = accounts.filter(account => account.admin && !account.disabled).length;
+  const online = devices.devices.filter(device => isOnline(device.last_seen)).length;
+  stat('accounts', String(accounts.length), count(admins, 'admin', 'admins') + (off ? ' · ' + off + ' turned off' : ''));
+  stat('online', String(online), 'of ' + count(devices.devices.length, 'signed-in computer', 'signed-in computers'));
+  stat('teams', String(teams.teams.length), '');
+}
+
+onReleases(list => {
+  const apps = new Set(list.map(r => r.app)).size;
+  stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
+});
+
+export function showDashboard(): void {
+  void loadHealth();
+  void load(dashSay, loadCounts);
+  void loadReleases();
+}
+
+export function resetDashboard(): void {
+  for (const name of ['accounts', 'online', 'teams', 'updates']) stat(name, '…');
+  dashSay('');
+}

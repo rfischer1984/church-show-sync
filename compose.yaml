@@ -1,0 +1,36 @@
+# Church Show Sync with HTTPS. Set SYNC_DOMAIN in .env first (see README.md).
+services:
+  sync:
+    build: .
+    restart: unless-stopped
+    environment:
+      # Caddy's address ranges below, so sign-in limits go by each visitor's own address.
+      SYNC_TRUSTED_PROXIES: 172.29.83.0/24,fd5c:7a1e:83::/64
+    volumes:
+      - sync_data:/data
+    networks: [web]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [sync]
+    command: caddy reverse-proxy --from ${SYNC_DOMAIN:?Set SYNC_DOMAIN in .env} --to sync:8099
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    networks: [web]
+
+networks:
+  web:
+    # Without this, every IPv6 visitor would share one address and one sign-in limit.
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.29.83.0/24
+        - subnet: fd5c:7a1e:83::/64
+
+volumes:
+  sync_data:
+  caddy_data:

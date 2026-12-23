@@ -1,0 +1,45 @@
+name: Report a bug
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Leave out passwords, people's names, email addresses and your server's address. Report security problems privately from the Security tab."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include any error message, word for word.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open the admin page.
+        2. Choose Teams.
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server version
+      description: The admin page's Settings shows it, and so does the /health address.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Church Show version, and Mac or Windows
+  - type: input
+    id: setup
+    attributes:
+      label: How you run the server
+      placeholder: Docker on Ubuntu, behind Cloudflare

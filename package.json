@@ -1,0 +1,12 @@
+{
+  "name": "church-show-sync-admin-tools",
+  "private": true,
+  "description": "Builds the admin page: web/admin (TypeScript, CSS, HTML) into internal/server/static/admin.html. The server itself is Go and doesn't need any of this.",
+  "scripts": {
+    "build:admin": "node tools/build-admin.mjs",
+    "check:admin": "node tools/build-admin.mjs --check"
+  },
+  "devDependencies": {
+    "typescript": "5.6.2"
+  }
+}

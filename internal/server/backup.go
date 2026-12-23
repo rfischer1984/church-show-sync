@@ -1,0 +1,244 @@
+package server
+
+// Nightly backups and restores.
+//
+// A backup is a database snapshot (`sync-<unix time>.sqlite`, or `manual-sync-<unix time>.sqlite`
+// for the admin page's Back Up Now) plus every file in `blobs/`.
+// Files never change, so the snapshot is taken first and the files copied after: every file
+// the snapshot points at already exists by then.
+//
+// A restore is staged as `data/restore.sqlite` (already checked and given a new epoch) and
+// put in place by one rename the next time the server starts.
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// errBackupRunning: another backup (nightly or Back Up Now) is running in this server.
+var errBackupRunning = errors.New("a backup is already running")
+
+// backupKind is one kind of backup in the backup folder: its file names and how many are kept.
+// Each kind prunes only its own files, so Back Up Now never pushes a nightly backup out.
+type backupKind struct {
+	// prefix starts the file name: `<prefix><unix time>.sqlite`.
+	prefix string
+	manual bool
+	keep   func(a *App) int
+}
+
+// manualKeep is how many Back Up Now backups are kept.
+const manualKeep = 5
+
+var (
+	// nightlyBackups are the nightly job's and `suite-sync backup`'s, named as the Rust server
+	// names them (`sync-<time>.sqlite`), kept to the Backups to keep setting.
+	nightlyBackups = backupKind{prefix: "sync-", keep: func(a *App) int { return a.Settings().BackupKeep() }}
+	// manualBackups are Back Up Now's (`manual-sync-<time>.sqlite`). The Rust server only
+	// looks at `sync-*.sqlite`, so after a switch back it neither counts nor prunes them.
+	manualBackups = backupKind{prefix: "manual-sync-", manual: true, keep: func(*App) int { return manualKeep }}
+	backupKinds   = []*backupKind{&nightlyBackups, &manualBackups}
+)
+
+func (k *backupKind) owns(name string) bool {
+	return filepath.Ext(name) == ".sqlite" && strings.HasPrefix(name, k.prefix)
+}
+
+// RunBackup takes one nightly backup now and keeps only the newest few (the Backups to keep
+// setting). Returns the snapshot's path. The nightly job and `suite-sync backup` use it.
+func RunBackup(a *App) (string, error) { return runBackup(a, &nightlyBackups) }
+
+// runBackup takes one backup of kind k now and prunes that kind's older ones. One at a time
+// per App: while one runs, another (nightly or Back Up Now) gets errBackupRunning. A `suite-sync
+// backup` run beside the server is its own process and isn't held back by this. Once the
+// snapshot is in place the backup counts as made: a failed prune is logged, not returned.
+func runBackup(a *App, k *backupKind) (string, error) {
+	if !a.backingUp.CompareAndSwap(false, true) {
+		return "", errBackupRunning
+	}
+	defer a.backingUp.Store(false)
+	keep := k.keep(a)
+	dir := a.Config.BackupDir
+	if err := ensureDir(dir); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(dir, fmt.Sprintf("%s%d.sqlite", k.prefix, now()))
+	for n := 1; exists(dest); n++ {
+		dest = filepath.Join(dir, fmt.Sprintf("%s%d-%d.sqlite", k.prefix, now(), n))
+	}
+	tmp := strings.TrimSuffix(dest, ".sqlite") + ".partial"
+	_ = os.Remove(tmp)
+	if err := dbSnapshot(a.Config.DBPath(), tmp); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		return "", err
+	}
+	if err := syncDir(dir); err != nil {
+		return "", err
+	}
+	if err := copyMissing(a.Blobs.Root(), filepath.Join(dir, "blobs")); err != nil {
+		return "", err
+	}
+	if err := prune(dir, k, keep); err != nil {
+		slog.Error("backup saved, but removing older backups failed: "+err.Error(), slog.String("backup", dest))
+	}
+	return dest, nil
+}
+
+// snapshot is one backup file. info is nil when it couldn't be read (it sorts first).
+type snapshot struct {
+	path string
+	info os.FileInfo
+}
+
+func (s snapshot) modified() time.Time {
+	if s.info == nil {
+		return time.Time{}
+	}
+	return s.info.ModTime()
+}
+
+// snapshots is every backup of kind k in the backup folder, oldest first.
+func snapshots(dir string, k *backupKind) []snapshot {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var v []snapshot
+	for _, e := range entries {
+		if !k.owns(e.Name()) {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		info, _ := os.Stat(p)
+		v = append(v, snapshot{p, info})
+	}
+	sort.SliceStable(v, func(i, j int) bool { return v[i].modified().Before(v[j].modified()) })
+	return v
+}
+
+func prune(dir string, k *backupKind, keep int) error {
+	all := snapshots(dir, k)
+	for i := 0; i < len(all)-keep; i++ {
+		if err := os.Remove(all[i].path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Nightly is once an hour a check, and once a day the work: a nightly backup (when the newest
+// nightly one is a day old or there's none) and housekeeping. Runs until stop is closed.
+func Nightly(a *App, stop <-chan struct{}) {
+	for {
+		guarded("nightly backup", func() { nightlyOnce(a) })
+		select {
+		case <-stop:
+			return
+		case <-time.After(time.Hour):
+		}
+	}
+}
+
+// nightlyOnce is one hourly check. The backup and the housekeeping are due on their own: Back
+// Up Now's backups don't count as nightly ones, and housekeeping runs once a day (and when
+// the server starts) whether or not a backup was due.
+func nightlyOnce(a *App) {
+	if nightlyBackupDue(a.Config.BackupDir) {
+		switch p, err := RunBackup(a); {
+		case errors.Is(err, errBackupRunning):
+			slog.Info("nightly backup skipped: a backup is already running")
+		case err != nil:
+			slog.Error("backup failed: " + err.Error())
+		default:
+			slog.Info("backup saved: " + p)
+		}
+	}
+	if !a.housekept.IsZero() && time.Since(a.housekept) < 24*time.Hour {
+		return
+	}
+	set := a.Settings()
+	if err := a.DB.Run(func(c *Conn) error { return dbPrune(c, set) }); err != nil {
+		slog.Error("housekeeping failed: " + err.Error())
+		return
+	}
+	a.housekept = time.Now()
+}
+
+// nightlyBackupDue: the newest nightly backup is more than a day old, or there's none.
+func nightlyBackupDue(dir string) bool {
+	s := snapshots(dir, &nightlyBackups)
+	if len(s) == 0 {
+		return true
+	}
+	info := s[len(s)-1].info
+	return info == nil || time.Since(info.ModTime()) > 24*time.Hour
+}
+
+// StageRestore stages a backup to be restored at the next start. Works on a copy, never the
+// backup itself. The backup's files (its `blobs/` folder) are copied in now.
+func StageRestore(config *Config, snapshot string) error {
+	if info, err := os.Stat(snapshot); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("there's no backup at %s", snapshot)
+	}
+	if err := ensureDir(config.Data); err != nil {
+		return err
+	}
+	tmp := filepath.Join(config.Data, "restore.partial")
+	_ = os.Remove(tmp)
+	if err := copyFile(snapshot, tmp, false); err != nil {
+		return err
+	}
+	if err := dbPrepareRestore(tmp); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if b := filepath.Join(filepath.Dir(snapshot), "blobs"); isDir(b) {
+		if err := copyMissing(b, filepath.Join(config.Data, "blobs")); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, filepath.Join(config.Data, "restore.sqlite")); err != nil {
+		return err
+	}
+	return syncDir(config.Data)
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+// applyPendingRestore puts a staged restore in place, keeping today's app releases; the old
+// database is kept as `before-restore-<time>`.
+func applyPendingRestore(config *Config) error {
+	staged := filepath.Join(config.Data, "restore.sqlite")
+	if !exists(staged) {
+		return nil
+	}
+	dropped, err := dbKeepLiveReleases(staged, config.DBPath())
+	if err != nil {
+		return err
+	}
+	if len(dropped) > 0 {
+		slog.Warn("restore: these releases were in the backup but stay unpublished: " + strings.Join(dropped, ", "))
+	}
+	if err := dbRetire(config.DBPath(), filepath.Join(config.Data, fmt.Sprintf("before-restore-%d", now()))); err != nil {
+		return err
+	}
+	if err := os.Rename(staged, config.DBPath()); err != nil {
+		return err
+	}
+	if err := syncDir(config.Data); err != nil {
+		return err
+	}
+	slog.Warn("restored a backup; devices will download everything again")
+	return nil
+}

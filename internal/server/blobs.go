@@ -1,0 +1,350 @@
+package server
+
+// Uploaded files on disk, stored by their SHA-256 under `blobs/ab/<hash>`. A
+// file never changes once stored. Uploads go to `blobs/tmp` first and are renamed into place
+// only after the server has checked the hash, so a half-finished upload is never visible.
+// Resumable uploads keep their pieces so far in `blobs/partial` (kept across restarts, so an
+// upload carries on after one) until the last piece arrives.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const partialDir = "partial"
+
+// Blobs is the folder of stored files.
+type Blobs struct {
+	root string
+}
+
+type uploadResult int
+
+const (
+	uploadStored uploadResult = iota
+	uploadWrongHash
+	uploadTooBig
+)
+
+// Upload is how storing a file went; Size is set when it was stored.
+type Upload struct {
+	Result uploadResult
+	Size   uint64
+}
+
+// tempFile removes an unfinished upload's temp file however the upload ends, including when
+// the connection drops mid-way. Call done() when the file has been moved into place.
+type tempFile struct {
+	path string
+	kept bool
+}
+
+func (t *tempFile) remove() {
+	if !t.kept {
+		_ = os.Remove(t.path)
+	}
+}
+
+func OpenBlobs(root string) (*Blobs, error) {
+	for _, d := range []string{"tmp", partialDir} {
+		dir := filepath.Join(root, d)
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return nil, fmt.Errorf("can't make %s: %w", dir, err)
+		}
+	}
+	return &Blobs{root: root}, nil
+}
+
+// Root is the blobs folder.
+func (b *Blobs) Root() string { return b.root }
+
+// partial is where a resumable upload's pieces so far are kept: one file per user, app and
+// hash.
+func (b *Blobs) partial(owner string, hash BlobHash) string {
+	return filepath.Join(b.root, partialDir, owner+"."+string(hash))
+}
+
+// partialsOf is the unfinished resumable uploads whose names start with `owner.`, oldest
+// first.
+func (b *Blobs) partialsOf(owner string) []string {
+	entries, err := os.ReadDir(filepath.Join(b.root, partialDir))
+	if err != nil {
+		return nil
+	}
+	type found struct {
+		t time.Time
+		p string
+	}
+	var list []found
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), owner+".") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		list = append(list, found{info.ModTime(), filepath.Join(b.root, partialDir, e.Name())})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if !list[i].t.Equal(list[j].t) {
+			return list[i].t.Before(list[j].t)
+		}
+		return list[i].p < list[j].p
+	})
+	out := make([]string, len(list))
+	for i, f := range list {
+		out[i] = f.p
+	}
+	return out
+}
+
+// ClearStalePartials drops, at server start, resumable uploads that got no new piece for age.
+func (b *Blobs) ClearStalePartials(age time.Duration) {
+	dir := filepath.Join(b.root, partialDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err == nil && time.Since(info.ModTime()) > age {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// finishPartial stores a finished resumable upload, if it hashes to hash; the partial file is
+// gone either way.
+func (b *Blobs) finishPartial(partial string, hash BlobHash) (Upload, error) {
+	guard := b.tempFile()
+	defer guard.remove()
+	if err := os.Rename(partial, guard.path); err != nil {
+		return Upload{}, err
+	}
+	f, err := os.Open(guard.path)
+	if err != nil {
+		return Upload{}, err
+	}
+	h := sha256.New()
+	size, err := io.Copy(h, f)
+	f.Close()
+	if err != nil {
+		return Upload{}, err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != string(hash) {
+		return Upload{Result: uploadWrongHash}, nil
+	}
+	if err := b.place(guard, hash); err != nil {
+		return Upload{}, err
+	}
+	return Upload{Result: uploadStored, Size: uint64(size)}, nil
+}
+
+// tempFile is a new file name in `tmp`, removed by remove() unless placed.
+func (b *Blobs) tempFile() *tempFile {
+	return &tempFile{path: filepath.Join(b.root, "tmp", string(NewID()))}
+}
+
+// ClearUnfinished: at server start, anything in `tmp` is from an upload that never finished.
+func (b *Blobs) ClearUnfinished() error {
+	tmp := filepath.Join(b.root, "tmp")
+	_ = os.RemoveAll(tmp)
+	return os.MkdirAll(tmp, 0o777)
+}
+
+// Path is where a stored file is.
+func (b *Blobs) Path(hash BlobHash) string {
+	h := string(hash)
+	return filepath.Join(b.root, h[:2], h)
+}
+
+// Put reads the upload, checks it hashes to hash and is at most max bytes, and stores it.
+func (b *Blobs) Put(hash BlobHash, body io.Reader, max uint64) (Upload, error) {
+	guard := b.tempFile()
+	defer guard.remove()
+	f, err := os.Create(guard.path)
+	if err != nil {
+		return Upload{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	got, err := copyAtMost(io.MultiWriter(f, h), body, max)
+	switch {
+	case err != nil:
+		return Upload{}, err
+	case got.over:
+		return Upload{Result: uploadTooBig}, nil
+	case got.read != nil:
+		return Upload{}, fmt.Errorf("the upload stopped: %w", got.read)
+	}
+	size := got.n
+	if err := f.Sync(); err != nil {
+		return Upload{}, err
+	}
+	f.Close()
+	if hex.EncodeToString(h.Sum(nil)) != string(hash) {
+		return Upload{Result: uploadWrongHash}, nil
+	}
+	if err := b.place(guard, hash); err != nil {
+		return Upload{}, err
+	}
+	return Upload{Result: uploadStored, Size: size}, nil
+}
+
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// place moves a checked file into place under its hash (unless the server already has it).
+func (b *Blobs) place(guard *tempFile, hash BlobHash) error {
+	dest := b.Path(hash)
+	if exists(dest) {
+		return nil
+	}
+	shard := filepath.Dir(dest)
+	newShard := !exists(shard)
+	if err := os.MkdirAll(shard, 0o777); err != nil {
+		return err
+	}
+	if err := os.Rename(guard.path, dest); err != nil {
+		return err
+	}
+	guard.kept = true
+	// The rename (and a new shard folder) must be on disk before the database says the file
+	// exists.
+	if err := syncDir(shard); err != nil {
+		return err
+	}
+	if newShard {
+		return syncDir(b.root)
+	}
+	return nil
+}
+
+// copyMissing copies files dest doesn't have yet (for backups and restores).
+func copyMissing(from, dest string) error {
+	shards, err := os.ReadDir(from)
+	if err != nil {
+		return nil
+	}
+	for _, shard := range shards {
+		name := shard.Name()
+		if name == "tmp" || name == partialDir || !shard.IsDir() {
+			continue
+		}
+		out := filepath.Join(dest, name)
+		if !exists(out) {
+			if err := os.MkdirAll(out, 0o777); err != nil {
+				return err
+			}
+			if err := syncDir(dest); err != nil {
+				return err
+			}
+		}
+		files, err := os.ReadDir(filepath.Join(from, name))
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			src := filepath.Join(from, name, f.Name())
+			to := filepath.Join(out, f.Name())
+			if exists(to) || filepath.Ext(f.Name()) == ".partial" {
+				continue
+			}
+			if err := os.MkdirAll(out, 0o777); err != nil {
+				return err
+			}
+			part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
+			if err := copyFile(src, part, true); err != nil {
+				return fmt.Errorf("couldn't copy %s: %w", src, err)
+			}
+			if err := os.Rename(part, to); err != nil {
+				return err
+			}
+			if err := syncDir(out); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// copyFile copies a file's bytes; durable also syncs the copy to disk (plain is
+// std::fs::copy).
+func copyFile(src, dst string, durable bool) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	if durable {
+		if err := out.Sync(); err != nil {
+			return err
+		}
+	}
+	return out.Close()
+}
+
+// copied is how a copyAtMost went.
+type copied struct {
+	n    uint64
+	over bool  // the body had more than max bytes; the chunk that went past wasn't written
+	read error // the body failed before its end (nil at a clean end)
+}
+
+// copyAtMost copies body to w in 64 KiB chunks until its end or until it has gone past max
+// bytes. The error is a failed write.
+func copyAtMost(w io.Writer, body io.Reader, max uint64) (copied, error) {
+	var c copied
+	buf := make([]byte, 64*1024)
+	for {
+		n, rerr := body.Read(buf)
+		if n > 0 {
+			if c.n+uint64(n) > max {
+				c.over = true
+				return c, nil
+			}
+			c.n += uint64(n)
+			if _, err := w.Write(buf[:n]); err != nil {
+				return c, err
+			}
+		}
+		if rerr == io.EOF {
+			return c, nil
+		}
+		if rerr != nil {
+			c.read = rerr
+			return c, nil
+		}
+	}
+}
+
+// syncDir makes renames inside a folder survive a power cut.
+func syncDir(p string) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil && !isUnsupportedSync(err) {
+		return err
+	}
+	return nil
+}

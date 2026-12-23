@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Church Show Sync</title>
+<style>
+/*@CSS@*/
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs><linearGradient id="bag" x2=".2" y2="1"><stop stop-color="#91bbff"/><stop offset=".45" stop-color="#5b8cff"/><stop offset="1" stop-color="#3055ae"/></linearGradient></defs>
+  <symbol id="folder-art" viewBox="0 0 200 160">
+    <rect x="18" y="44" width="164" height="98" rx="15" fill="#284993"/>
+    <g transform="rotate(-15 70 50)"><rect x="41" y="10" width="68" height="74" rx="6" fill="#ececef"/><path fill="#345bba" d="M66 27v24l22-12z"/></g>
+    <g transform="rotate(13 140 50)"><rect x="107" y="19" width="67" height="68" rx="6" fill="#dce8ff"/><path fill="#345bba" d="M116 58l13-21 12 10 7-5 14 16z"/><circle cx="151" cy="33" r="6" fill="#345bba"/></g>
+    <path fill="url(#bag)" stroke="#94baff" stroke-width=".7" d="M12 80Q9 61 25 61H81Q90 61 98 75H175Q190 75 187 90L177 137Q175 149 162 149H39Q26 149 24 137Z"/>
+  </symbol>
+</svg>
+
+<main class="signin" id="signin" hidden>
+  <section class="signin-card" aria-labelledby="signin-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="signin-title">Sign in</h1>
+    <p class="who">Use an admin account.</p>
+    <form id="signin-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="primary wide" type="submit" id="signin-btn">Sign In</button>
+    </form>
+    <div class="msg err" id="signin-msg" role="alert"></div>
+  </section>
+</main>
+
+<div id="shell" hidden>
+  <header class="topbar">
+    <button type="button" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="rail"><svg data-icon="menu"></svg></button>
+    <div class="brand"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+  </header>
+
+  <nav id="rail" aria-label="Main">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <hr>
+    <a href="#dashboard"><svg data-icon="home"></svg>Dashboard</a>
+    <a href="#shows"><svg data-icon="shows"></svg>Shows</a>
+    <a href="#devices"><svg data-icon="computer"></svg>Devices</a>
+    <a href="#service-mode"><svg data-icon="lock"></svg>Service Mode</a>
+    <a href="#activity"><svg data-icon="activity"></svg>Sync Activity</a>
+    <a href="#users"><svg data-icon="users"></svg>Users</a>
+    <a href="#teams"><svg data-icon="teams"></svg>Teams</a>
+    <a href="#updates"><svg data-icon="updates"></svg>Updates</a>
+    <a href="#settings"><svg data-icon="settings"></svg>Settings</a>
+    <div class="rail-foot">
+      <span class="who" id="who"></span>
+      <button type="button" data-sign-out><svg data-icon="signout"></svg>Sign Out</button>
+      <small data-version></small>
+    </div>
+  </nav>
+
+  <main id="content">
+    <a class="service-flag" id="service-flag" href="#service-mode" hidden><svg data-icon="lock"></svg><b>Service Mode is on</b><span id="service-flag-until"></span></a>
+    <section class="page" id="page-dashboard" aria-labelledby="dashboard-title" hidden>
+      <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
+      <section class="banner" aria-labelledby="server-address">
+        @SCENE@
+        <p>Server</p>
+        <h2 id="server-address"></h2>
+        <p class="row dot" id="server-status">Checking…</p>
+        <p class="banner-version" data-version></p>
+      </section>
+      <div class="duo">
+        <section aria-labelledby="dash-latest-title">
+          <h2 id="dash-latest-title">Download the latest</h2>
+          <article class="latest-card" data-latest><p class="empty">Loading…</p></article>
+        </section>
+        <section aria-labelledby="dash-publish-title">
+          <h2 id="dash-publish-title">Publish an update</h2>
+          <div id="dash-publish"></div>
+        </section>
+      </div>
+      <div class="grid">
+        <article class="metric">
+          <div class="row"><span class="tile blue"><svg data-icon="users"></svg></span><h3>Accounts</h3></div>
+          <div class="pair"><strong id="stat-accounts">…</strong><a href="#users">Users</a></div>
+          <small id="stat-accounts-note"></small>
+        </article>
+        <article class="metric">
+          <div class="row"><span class="tile green"><svg data-icon="computer"></svg></span><h3>Computers online</h3></div>
+          <div class="pair"><strong id="stat-online">…</strong><a href="#devices">Devices</a></div>
+          <small id="stat-online-note"></small>
+        </article>
+        <article class="metric">
+          <div class="row"><span class="tile gold"><svg data-icon="teams"></svg></span><h3>Teams</h3></div>
+          <div class="pair"><strong id="stat-teams">…</strong><a href="#teams">Teams</a></div>
+          <small id="stat-teams-note"></small>
+        </article>
+        <article class="metric">
+          <div class="row"><span class="tile blue"><svg data-icon="updates"></svg></span><h3>Published updates</h3></div>
+          <div class="pair"><strong id="stat-updates">…</strong><a href="#updates">Updates</a></div>
+          <small id="stat-updates-note"></small>
+        </article>
+      </div>
+      <div class="msg" id="dash-msg" role="status"></div>
+    </section>
+
+    <section class="page" id="page-shows" aria-labelledby="shows-title" hidden>
+      <div class="view" id="shows-list-view">
+        <div class="pair heading">
+          <h1 id="shows-title" tabindex="-1">Shows</h1>
+          <button type="button" id="refresh-shows">Refresh</button>
+        </div>
+        <p class="muted">Services saved to Team Libraries in Church Show.</p>
+        <div class="toolbar">
+          <div class="tabs" role="group" aria-label="Which shows">
+            <button type="button" id="shows-tab-upcoming" aria-pressed="true">Upcoming <span class="count"></span></button>
+            <button type="button" id="shows-tab-past" aria-pressed="false">Past <span class="count"></span></button>
+            <button type="button" id="shows-tab-undated" aria-pressed="false">No date <span class="count"></span></button>
+          </div>
+          <div class="search">
+            <label for="shows-search">Search shows</label>
+            <input id="shows-search" type="search" autocomplete="off">
+          </div>
+        </div>
+        <div class="msg" id="shows-msg" role="status"></div>
+        <div id="shows"><p class="empty">Loading…</p></div>
+      </div>
+      <div class="view" id="show-view" hidden>
+        <nav class="crumbs" aria-label="Breadcrumb"><p><a href="#shows">Shows</a> / <span id="show-crumb"></span></p></nav>
+        <div>
+          <h1 id="show-title" tabindex="-1"></h1>
+          <p class="muted" id="show-sub"></p>
+        </div>
+        <div class="msg" id="show-msg" role="status"></div>
+        <div class="detail" id="show-body" hidden>
+          <article class="card">
+            <h2>Details</h2>
+            <dl class="facts" id="show-facts"></dl>
+            <p class="who">Permissions and the owner are on the <a href="#teams">Teams</a> page.</p>
+          </article>
+          <article class="card">
+            <h2>Version history</h2>
+            <div id="show-history"></div>
+          </article>
+          <article class="card">
+            <h2>Attached files</h2>
+            <div id="show-files"></div>
+          </article>
+          <article class="card">
+            <h2>Activity</h2>
+            <div id="show-activity"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="page" id="page-devices" aria-labelledby="devices-title" hidden>
+      <div class="view" id="devices-list-view">
+        <div class="pair heading">
+          <h1 id="devices-title" tabindex="-1">Devices</h1>
+          <button type="button" id="refresh-devices">Refresh</button>
+        </div>
+        <p class="muted">Every computer signed in to this server.</p>
+        <div class="search">
+          <label for="devices-filter">Filter computers</label>
+          <input id="devices-filter" type="search" autocomplete="off">
+        </div>
+        <div class="msg" id="devices-msg" role="status"></div>
+        <p class="who" id="devices-summary"></p>
+        <div id="devices"><p class="empty">Loading…</p></div>
+      </div>
+      <div class="view" id="device-view" hidden>
+        <nav class="crumbs pair" aria-label="Breadcrumb"><p><a href="#devices">Devices</a> / <span id="device-crumb"></span></p><p id="device-status"></p></nav>
+        <div class="row device-head">
+          <span class="tile blue"><svg data-icon="computer"></svg></span>
+          <div>
+            <h1 id="device-title" tabindex="-1"></h1>
+            <p class="muted" id="device-sub"></p>
+          </div>
+        </div>
+        <div class="msg" id="device-msg" role="status"></div>
+        <div class="detail" id="device-body" hidden>
+          <article class="card">
+            <h2>Details</h2>
+            <dl class="facts" id="device-facts"></dl>
+            <p class="who" id="device-update" hidden>Update Church Show to 0.81.0 or later to see the operating system and free space.</p>
+          </article>
+          <article class="card">
+            <h2>What it syncs</h2>
+            <div id="device-syncs"></div>
+          </article>
+          <fieldset class="team-fields" id="device-fields" aria-label="Sign out"><div><button class="danger" type="button" id="device-sign-out"><svg data-icon="signout"></svg>Sign Out This Computer</button></div></fieldset>
+        </div>
+      </div>
+    </section>
+    <section class="page" id="page-service-mode" aria-labelledby="service-mode-title" hidden>
+      <div class="pair heading">
+        <h1 id="service-mode-title" tabindex="-1">Service Mode</h1>
+        <span class="pill plain" id="service-mode-state"></span>
+      </div>
+      <p class="muted">Check that every Church Show computer on the show's team has the latest copy, and pause automatic updates during the service.</p>
+      <div class="msg" id="service-mode-msg" role="status"></div>
+      <div class="service-mode" id="service-mode-body" hidden>
+        <div class="service-show">
+          <h2 id="service-show-name"></h2>
+          <p id="service-show-when"></p>
+          <p class="who" id="service-show-saved"></p>
+        </div>
+        <div class="service-hero" id="service-hero" role="status">
+          <span id="service-hero-icon"></span>
+          <p class="hero-title" id="service-hero-title"></p>
+          <p id="service-hero-text"></p>
+        </div>
+        <ul class="ready-cards" id="service-computers" aria-label="Church Show computers"></ul>
+        <p class="who" id="service-stale" hidden></p>
+        <p class="row service-paused" id="service-paused"><svg data-icon="lock"></svg><span id="service-paused-text"></span></p>
+        <fieldset class="team-fields service-actions" id="service-mode-fields" aria-label="Service Mode">
+          <div class="service-start" id="service-start">
+            <label for="service-show-picker">Show</label>
+            <div class="service-pick">
+              <select id="service-show-picker"></select>
+              <button class="primary" type="button" id="service-mode-start"><svg data-icon="lock"></svg>Start Service Mode</button>
+            </div>
+          </div>
+          <div class="service-buttons">
+            <button type="button" id="service-check"><svg data-icon="refresh"></svg>Check Again</button>
+            <button class="danger" type="button" id="service-end" hidden>End Service</button>
+          </div>
+        </fieldset>
+        <p class="who" id="service-checked"></p>
+        <p class="who">A computer is ready when it's online and has checked in with this server since the show was last saved. The server records check-ins about once a minute, so Ready can take a minute or two after a save.</p>
+      </div>
+    </section>
+    <section class="page" id="page-activity" aria-labelledby="activity-title" hidden>
+      <div class="pair heading">
+        <h1 id="activity-title" tabindex="-1">Sync Activity</h1>
+        <button type="button" id="activity-export"><svg data-icon="download"></svg>Export Logs</button>
+      </div>
+      <p class="muted">What this server recorded: library changes, Team Library shows, sign-ins, releases, Service Mode, settings changes and backups.</p>
+      <div class="activity-filters">
+        <div><label for="activity-device">Device</label><select id="activity-device"><option value="">All Devices</option></select></div>
+        <div><label for="activity-kind">Event type</label><select id="activity-kind"><option value="">All Events</option></select></div>
+        <div><label for="activity-time">Time</label><select id="activity-time">
+          <option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All</option>
+        </select></div>
+        <div><label for="activity-search">Search</label><input id="activity-search" type="search" autocomplete="off"></div>
+      </div>
+      <div class="msg" id="activity-msg" role="status"></div>
+      <article class="card activity-card">
+        <div id="activity-events"><p class="empty">Loading…</p></div>
+        <button type="button" id="activity-older" hidden>Load older</button>
+      </article>
+      <div class="activity-foot">
+        <p class="row dot green live">Live updates on</p>
+        <p class="who">Library changes show each item's latest change only: the server keeps the newest copy of an item, not every edit.</p>
+      </div>
+    </section>
+    <section class="page" id="page-users" aria-labelledby="users-title" hidden>
+      <div class="pair heading">
+        <h1 id="users-title" tabindex="-1">Users</h1>
+        <button class="primary" type="button" id="add-account"><svg data-icon="plus"></svg>Add Account</button>
+      </div>
+      <div class="msg" id="users-msg" role="status"></div>
+      <div id="accounts"><p class="empty">Loading…</p></div>
+
+      <article class="card">
+        <h2>Sharing</h2>
+        <p class="muted">Share a person's media folders with other people. The folders sync to their computers.</p>
+        <fieldset class="team-fields" id="share-fields" aria-label="Sharing">
+          <label for="share-owner">Person</label>
+          <select id="share-owner"></select>
+          <div class="team-form">
+            <label for="share-folder">Folder</label>
+            <select id="share-folder" disabled></select>
+            <button class="primary" type="button" id="share-btn" disabled>Share</button>
+          </div>
+          <div id="shares"></div>
+        </fieldset>
+        <div class="msg" id="share-msg" role="status"></div>
+      </article>
+    </section>
+
+    <section class="page" id="page-teams" aria-labelledby="teams-title" hidden>
+      <h1 id="teams-title" tabindex="-1">Teams</h1>
+      <article class="card" id="teams-card">
+        <h2>Teams</h2>
+        <p class="muted">What a computer syncs depends on the team picked in Church Show.</p>
+        <fieldset class="team-fields" id="team-fields" aria-label="Team management">
+          <form class="team-form" id="create-team">
+            <label for="team-name">New team name</label>
+            <input id="team-name" type="text" required>
+            <button class="primary" type="submit">Create Team</button>
+          </form>
+          <div class="team-form">
+            <label for="team-picker">Team</label>
+            <select id="team-picker" disabled></select>
+            <button type="button" id="refresh-teams">Refresh</button>
+          </div>
+          <div id="team-members" hidden>
+            <div id="team-roster"></div>
+            <form class="team-form" id="team-add" hidden>
+              <label for="team-candidate">Account to add</label>
+              <select id="team-candidate" required></select>
+              <label class="lead-choice"><input id="team-add-lead" type="checkbox"> Add as Team Lead</label>
+              <button type="submit" id="add-team-member">Add Member</button>
+            </form>
+          </div>
+        </fieldset>
+        <div class="msg" id="teams-msg" role="status"></div>
+      </article>
+
+      <article class="card">
+        <h2>Find a team service</h2>
+        <p class="muted">To see every show with its versions and files, open <a href="#shows">Shows</a>.</p>
+        <fieldset class="team-fields" id="service-fields" aria-label="Service management">
+          <label for="service-team">Team</label>
+          <select id="service-team"></select>
+          <label for="service-search">Search by service name</label>
+          <input id="service-search" type="search" autocomplete="off">
+          <div class="team-form">
+            <label for="service-picker">Service</label>
+            <select id="service-picker" disabled></select>
+            <button type="button" id="refresh-services">Refresh</button>
+          </div>
+          <div id="service-details" hidden>
+            <h3>Permissions</h3>
+            <p id="service-owner"></p>
+            <div id="service-permissions" class="wrap"></div>
+            <form class="team-form" id="transfer-service" hidden>
+              <label for="transfer-target">New owner</label>
+              <select id="transfer-target" required></select>
+              <button type="submit">Transfer Ownership</button>
+            </form>
+            <h3>Activity</h3>
+            <div id="service-activity"></div>
+          </div>
+        </fieldset>
+        <div class="msg" id="service-msg" role="status"></div>
+      </article>
+    </section>
+
+    <section class="page" id="page-updates" aria-labelledby="updates-title" hidden>
+      <h1 id="updates-title" tabindex="-1">Updates</h1>
+      <article class="card">
+        <h2>Publish an update</h2>
+        <div id="updates-publish"></div>
+      </article>
+      <article class="card">
+        <h2>Download the latest</h2>
+        <div data-latest><p class="empty">Loading…</p></div>
+      </article>
+      <article class="card">
+        <h2>Published updates</h2>
+        <div id="releases"><p class="empty">Loading…</p></div>
+      </article>
+    </section>
+
+    <section class="page" id="page-settings" aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title" tabindex="-1">Settings</h1>
+      <article class="card">
+        <h2>Signed in</h2>
+        <dl class="facts">
+          <div><dt>Name</dt><dd id="settings-name"></dd></div>
+          <div><dt>Email</dt><dd id="settings-email"></dd></div>
+        </dl>
+        <button type="button" data-sign-out><svg data-icon="signout"></svg>Sign Out</button>
+      </article>
+      <article class="card">
+        <h2>Change your password</h2>
+        <p class="muted">Your other devices are signed out when the password changes.</p>
+        <form id="password-form" class="narrow">
+          <label for="old-password">Current password</label>
+          <input id="old-password" type="password" autocomplete="current-password" required>
+          <label for="new-password">New password</label>
+          <input id="new-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="new-password-help">
+          <small class="help" id="new-password-help">10 to 200 characters.</small>
+          <label for="repeat-password">New password again</label>
+          <input id="repeat-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+          <button class="primary" type="submit" id="password-btn">Change Password</button>
+        </form>
+        <div class="msg" id="password-msg" role="status"></div>
+      </article>
+      <article class="card" aria-labelledby="storage-title">
+        <h2 id="storage-title">Storage limits</h2>
+        <p class="muted">Changes take effect right away, with no restart. Admin accounts have no storage limit.</p>
+        <dl class="facts" id="storage-use"></dl>
+        <fieldset class="team-fields setting-fields" id="storage-fields" aria-labelledby="storage-title">
+          <div class="setting">
+            <label for="set-quota">Storage per account</label>
+            <div class="setting-row">
+              <input id="set-quota" type="number" inputmode="numeric" min="1" step="1" aria-describedby="set-quota-source">
+              <select id="set-quota-unit" aria-label="Unit for storage per account"><option value="1">MB</option><option value="1024">GB</option></select>
+              <label class="check"><input id="set-quota-none" type="checkbox"> No limit</label>
+            </div>
+            <div class="source" id="set-quota-source"></div>
+          </div>
+          <div class="setting">
+            <label for="set-upload">Largest upload</label>
+            <div class="setting-row">
+              <input id="set-upload" type="number" inputmode="numeric" min="1" step="1" aria-describedby="set-upload-source">
+              <select id="set-upload-unit" aria-label="Unit for largest upload"><option value="1">MB</option><option value="1024">GB</option></select>
+            </div>
+            <div class="source" id="set-upload-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="storage-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="storage-msg" role="status"></div>
+      </article>
+      <article class="card" aria-labelledby="backups-title">
+        <h2 id="backups-title">Backups</h2>
+        <p class="muted">The server backs up its database and files every night and keeps the newest few.</p>
+        <dl class="facts" id="backup-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
+          <div class="setting">
+            <label for="set-keep">Backups to keep</label>
+            <div class="setting-row">
+              <input id="set-keep" type="number" inputmode="numeric" min="1" max="90" step="1" aria-describedby="set-keep-source">
+              <span class="unit">backups</span>
+              <button class="primary" type="button" id="backup-save" disabled>Save</button>
+            </div>
+            <div class="source" id="set-keep-source"></div>
+          </div>
+          <div><button type="button" id="backup-now"><svg data-icon="archive"></svg><span id="backup-now-label">Back Up Now</span></button></div>
+          <div id="backup-list"></div>
+        </fieldset>
+        <div class="msg" id="backup-msg" role="status"></div>
+        <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+      </article>
+      <article class="card" aria-labelledby="service-timing-title">
+        <h2 id="service-timing-title">Service Mode timing</h2>
+        <p class="muted">A change applies the next time Service Mode starts. A Service Mode that's on now keeps its end time.</p>
+        <fieldset class="team-fields setting-fields" id="service-timing-fields" aria-labelledby="service-timing-title">
+          <div class="setting">
+            <label for="set-hours">Service Mode ends on its own after</label>
+            <div class="setting-row">
+              <input id="set-hours" type="number" inputmode="numeric" min="1" max="12" step="1" aria-describedby="set-hours-source">
+              <span class="unit">hours</span>
+            </div>
+            <div class="source" id="set-hours-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="service-timing-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="service-timing-msg" role="status"></div>
+      </article>
+      <article class="card" aria-labelledby="cleanup-title">
+        <h2 id="cleanup-title">Cleanup times</h2>
+        <p class="muted">The server cleans up once a day, with the nightly backup.</p>
+        <fieldset class="team-fields setting-fields" id="cleanup-fields" aria-labelledby="cleanup-title">
+          <div class="setting">
+            <label for="set-stale">Leave computers out of Service Mode when not seen for</label>
+            <div class="setting-row">
+              <input id="set-stale" type="number" inputmode="numeric" min="7" max="365" step="1" aria-describedby="set-stale-help set-stale-source">
+              <span class="unit">days</span>
+            </div>
+            <small class="help" id="set-stale-help">They don't count toward Ready for Service. They stay signed in.</small>
+            <div class="source" id="set-stale-source"></div>
+          </div>
+          <div class="setting">
+            <label for="set-activity">Keep activity for</label>
+            <div class="setting-row">
+              <input id="set-activity" type="number" inputmode="numeric" min="7" max="365" step="1" aria-describedby="set-activity-help set-activity-source">
+              <span class="unit">days</span>
+            </div>
+            <small class="help" id="set-activity-help">Applies to Service Mode, sign-out, settings and backup lines on Sync Activity. The other lines come from data the server keeps anyway.</small>
+            <div class="source" id="set-activity-source"></div>
+          </div>
+          <div class="setting">
+            <label for="set-devices">Sign out computers not seen for</label>
+            <div class="setting-row">
+              <input id="set-devices" type="number" inputmode="numeric" min="30" max="730" step="1" aria-describedby="set-devices-help set-devices-source">
+              <span class="unit">days</span>
+            </div>
+            <small class="help" id="set-devices-help">A computer the server hasn't heard from in this long is signed out. To sync again, sign in on it.</small>
+            <div class="source" id="set-devices-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="cleanup-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="cleanup-msg" role="status"></div>
+      </article>
+      <article class="card">
+        <h2>Server</h2>
+        <dl class="facts">
+          <div><dt>Address</dt><dd id="settings-address"></dd></div>
+          <div><dt>Version</dt><dd data-version="plain"></dd></div>
+        </dl>
+      </article>
+    </section>
+  </main>
+</div>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <form id="dialog-form">
+    <h2 id="dialog-title"></h2>
+    <div id="dialog-body"></div>
+    <div class="msg err" id="dialog-msg" role="alert"></div>
+    <div class="row dialog-actions" id="dialog-actions"></div>
+  </form>
+</dialog>
+<script>
+/*@JS@*/
+</script>
+</body>
+</html>
