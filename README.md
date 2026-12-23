@@ -1,6 +1,6 @@
 # Church Show Sync
 
-Church Show Sync is the server that connects your church's [Church Show](https://github.com/rfischer1984/church-show) computers. Build Sunday's service on a laptop at home, and it's on the tech booth computer when you arrive.
+Church Show Sync is the server that connects your church's Church Show computers. Build Sunday's service on a laptop at home, and it's on the tech booth computer when you arrive.
 
 You run it yourself, so your songs, slides and accounts stay on a computer you control. Church Show works without a server. You only need this one to use Church Show on more than one computer.
 
