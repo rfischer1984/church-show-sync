@@ -2,6 +2,11 @@ package server
 
 // Spaces (personal and shared folders) and their members.
 
+import (
+	"maps"
+	"slices"
+)
+
 // spacesSpaces is the user's spaces: personal first, then shared ones by name.
 func spacesSpaces(c *Conn, userID ID) ([]Space, error) {
 	rows, err := c.Query(`SELECT s.id, s.name, s.kind, m.role, u.id, u.name FROM members m JOIN spaces s ON s.id = m.space_id JOIN users u ON u.id = s.owner_id
@@ -19,6 +24,26 @@ func spacesSpaces(c *Conn, userID ID) ([]Space, error) {
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// spacesPeople is everyone who can see any of these spaces.
+func spacesPeople(c *Conn, spaces []ID) ([]ID, error) {
+	return peopleIn(c, "SELECT user_id FROM members WHERE space_id = ?1", spaces)
+}
+
+// peopleIn runs a query for people's ids once for each group, and gives each person once.
+func peopleIn(c *Conn, q string, groups []ID) ([]ID, error) {
+	people := map[ID]bool{}
+	for _, group := range groups {
+		ids, err := queryAll(c, scanID, q, group)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			people[id] = true
+		}
+	}
+	return slices.Collect(maps.Keys(people)), nil
 }
 
 func spacesRole(c *Conn, userID, spaceID ID) (*Role, error) {

@@ -70,6 +70,7 @@ func adminServiceModeStart(a *App, w http.ResponseWriter, r *http.Request) error
 	slog.Info("Service Mode started; automatic updates are paused",
 		slog.String("by", s.User.Email), slog.String("show", out.Show.Name), slog.String("team", out.Show.TeamName),
 		slog.String("until", time.Unix(out.Session.Ends, 0).Format(time.RFC3339)))
+	a.followServiceMode()
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
@@ -92,6 +93,7 @@ func adminServiceModeEnd(a *App, w http.ResponseWriter, r *http.Request) error {
 	if wasOn {
 		slog.Info("Service Mode ended; automatic updates are back on", slog.String("by", s.User.Email))
 	}
+	a.followServiceMode()
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }

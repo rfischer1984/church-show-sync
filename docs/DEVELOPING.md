@@ -31,6 +31,10 @@ Churches don't update every computer on the same day. A new server has to work w
 - Don't change how items are written as JSON (`serde.go`). A small difference makes unchanged items look changed on every computer.
 - Don't change the signed text in `releases.go`, or the `suite-sync release v1` and `suite-sync bundle v1` labels. Installed apps check them.
 
+## Signals
+
+A computer can ask to be told when there's something new (`GET /v1/wait`, in `internal/server/signals.go`). If you add a route that saves something other computers show, call one of the `signal` functions there after saving. If it can sign a computer out, call `mayHaveSignedOut`. A missed signal isn't lost work, because computers also check on their own.
+
 ## Tests
 
 `go test ./...` runs everything. The tests in `conformance` build the program, start it on a free port with a temporary data folder, and remove it afterwards. Set `SERVER_BIN` to test a program you already built.

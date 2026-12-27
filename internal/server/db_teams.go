@@ -16,6 +16,11 @@ func migrateTeams(c *Conn) error {
          CREATE INDEX team_members_user ON team_members(user_id);`)
 }
 
+// teamsPeople is everyone in any of these teams.
+func teamsPeople(c *Conn, teams []ID) ([]ID, error) {
+	return peopleIn(c, "SELECT user_id FROM team_members WHERE team_id = ?1", teams)
+}
+
 // teamsMember is active membership only: whether the user leads the team, or nil when they
 // aren't an active member. A server admin may manage teams without being a member.
 func teamsMember(c *Conn, team, user ID) (*bool, error) {

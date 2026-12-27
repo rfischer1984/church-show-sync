@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0a
+
+New:
+- Added instant signals. A signed-in computer can ask to be told as soon as there's something new, instead of finding out at its next check. This needs a version of Church Show that uses signals. Older versions work as before.
+- The update check now says when Service Mode is holding updates back.
+
+Improved:
+- The server doesn't wait for listening computers when it stops.
+
 ## 0.22.2a
 
 First public version.

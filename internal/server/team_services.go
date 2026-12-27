@@ -166,6 +166,7 @@ func createTeamService(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	writeJSON(w, http.StatusCreated, out)
 	return nil
 }
@@ -189,6 +190,7 @@ func updateTeamService(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
@@ -201,6 +203,7 @@ func deleteTeamService(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { return teamServicesDelete(c, team, id, s) }); err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -220,6 +223,7 @@ func moveTeamService(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { out, err = teamServicesMove(c, team, id, req.TeamID, s); return }); err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team, req.TeamID})
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
@@ -240,6 +244,7 @@ func grantPermission(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { return teamServicesGrant(c, team, id, s, req.UserID, p) }); err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -259,6 +264,7 @@ func transferService(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { out, err = teamServicesTransfer(c, team, id, s, req.UserID); return }); err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	if out == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
@@ -280,6 +286,7 @@ func postComment(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { out, err = teamServicesPostComment(c, team, id, s, req); return }); err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	writeJSON(w, http.StatusCreated, out)
 	return nil
 }
@@ -322,8 +329,13 @@ func readComments(a *App, w http.ResponseWriter, r *http.Request) error {
 	default:
 		return untagged
 	}
-	if err := a.DB.Run(func(c *Conn) error { return teamServicesReadComments(c, team, id, s, byID, cursor) }); err != nil {
+	var moved bool
+	if err := a.DB.Run(func(c *Conn) (err error) { moved, err = teamServicesReadComments(c, team, id, s, byID, cursor); return }); err != nil {
 		return serviceErr(err)
+	}
+	// Only a new position, or two computers showing the same comments would signal each other forever.
+	if moved {
+		a.signalRead(s)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -352,6 +364,7 @@ func restoreVersion(a *App, w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return serviceErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }

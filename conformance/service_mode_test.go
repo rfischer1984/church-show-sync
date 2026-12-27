@@ -119,7 +119,7 @@ func TestServiceModePausesUpdatesUntilEndService(t *testing.T) {
 
 	// No update for any app or platform while it's on, the way the feed answers when nothing
 	// is published; and it survives a restart.
-	paused := M{"available": false, "latest": nil}
+	paused := M{"available": false, "latest": nil, "paused": true}
 	eq(t, s.feed("churchshow", "macos-arm64"), paused)
 	eq(t, s.feed("churchshow", "windows-x64"), paused)
 	eq(t, s.feed("planner", "macos-arm64"), paused)

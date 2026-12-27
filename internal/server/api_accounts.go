@@ -39,6 +39,7 @@ func logout(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { _, err := accountsDeleteDevice(c, s.User.ID, s.DeviceID); return err }); err != nil {
 		return err
 	}
+	a.Signals.mayHaveSignedOut(s.User.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -77,6 +78,7 @@ func password(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := changePassword(a, s, ip, req.Old, req.New); err != nil {
 		return err
 	}
+	a.Signals.mayHaveSignedOut(s.User.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -97,6 +99,7 @@ func removeDevice(a *App, w http.ResponseWriter, r *http.Request) error {
 	if !removed {
 		return apiErr(http.StatusNotFound, "That device isn't signed in to your account.")
 	}
+	a.Signals.mayHaveSignedOut(s.User.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -234,6 +237,7 @@ func resetPassword(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { return accountsSetPassword(c, user.ID, hash, nil) }); err != nil {
 		return err
 	}
+	a.Signals.mayHaveSignedOut(user.ID)
 	writeJSON(w, 200, PasswordSet{Password: shown})
 	return nil
 }
@@ -312,6 +316,10 @@ func changeAccount(a *App, w http.ResponseWriter, r *http.Request) error {
 	}
 	if result == nil {
 		return apiErr(http.StatusNotFound, "There's no such account.")
+	}
+	a.Signals.mayHaveSignedOut(user.ID)
+	if name != nil {
+		a.signalOwnerRenamed(user.ID, s.DeviceID)
 	}
 	writeJSON(w, 200, result)
 	return nil

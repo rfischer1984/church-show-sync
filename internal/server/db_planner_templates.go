@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -454,10 +455,10 @@ func templateService(t *Template, w *Weekly, id ID, date string) Portable {
 }
 
 // produceTemplates makes any missing weekly services of every weekly template, so the next
-// eight weeks stay filled as time passes. It returns how many services it made.
-func produceTemplates(c *Conn) (int, error) {
+// eight weeks stay filled as time passes. It returns how many it made for each team that got any.
+func produceTemplates(c *Conn) (map[ID]int, error) {
 	today := time.Now().UTC()
-	created := 0
+	created := map[ID]int{}
 	err := c.Tx(true, func() error {
 		rows, err := c.Query("SELECT " + templateColumns + " FROM planner_templates WHERE weekly_day IS NOT NULL")
 		if err != nil {
@@ -481,7 +482,9 @@ func produceTemplates(c *Conn) (int, error) {
 			if err != nil {
 				return err
 			}
-			created += n
+			if n > 0 {
+				created[t.TeamID] += n
+			}
 		}
 		return nil
 	})
@@ -502,12 +505,17 @@ func MaintainTemplates(a *App, stop <-chan struct{}) {
 			}
 		}
 		guarded("template upkeep", func() {
-			var created int
+			var created map[ID]int
 			err := a.DB.Run(func(c *Conn) (err error) { created, err = produceTemplates(c); return })
 			if err != nil {
 				slog.Error("Could not extend Planner schedules: " + err.Error())
-			} else if created > 0 {
-				slog.Info(fmt.Sprintf("Created %d scheduled Planner services", created))
+			} else if len(created) > 0 {
+				total := 0
+				for _, n := range created {
+					total += n
+				}
+				slog.Info(fmt.Sprintf("Created %d scheduled Planner services", total))
+				a.signalTeams("", slices.Collect(maps.Keys(created)))
 			}
 		})
 	}

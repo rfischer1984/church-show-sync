@@ -63,11 +63,14 @@ func TestABundleListsAllItsInstallersOrNone(t *testing.T) {
 	win, mac, intel := file("Church-Show.exe"), file("Church-Show.dmg"), file("Church-Show-x64.dmg")
 	// Another upload already listed the Windows build of this version.
 	eq(t, s.call("POST", "/v1/admin/releases/bundle", admin, bundle("w.tar", win)).Code, 200)
+	booth := s.listen("booth", s.login("admin@x.org", "churchshow", "Booth"))
 	r := s.call("POST", "/v1/admin/releases/bundle", admin, bundle("both.tar", mac, win))
 	eq(t, r.Code, 409, string(r.Bytes))
 	eq(t, listed(), []string{"windows-x64"}, "the Mac build was not listed on its own")
+	s.signals("a refused bundle", func() {}, map[*listener]string{booth: ""})
 	r = s.call("POST", "/v1/admin/releases/bundle", admin, bundle("new.tar", mac, intel))
 	eq(t, r.Code, 200, string(r.Bytes))
+	s.signals("a published bundle", func() {}, map[*listener]string{booth: "releases"})
 	eq(t, listed(), []string{"macos-arm64", "macos-x64", "windows-x64"})
 }
 

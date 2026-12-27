@@ -8,6 +8,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"slices"
 )
 
 func registerAPI(m *Mux, a *App) {
@@ -19,6 +20,7 @@ func registerAPI(m *Mux, a *App) {
 	m.Route(a, "DELETE /v1/devices/{id}", removeDevice)
 	m.Route(a, "GET /v1/spaces", listSpaces)
 	m.Route(a, "GET /v1/changes", changes)
+	m.Route(a, "GET /v1/wait", waitForSignal)
 	m.Route(a, "POST /v1/push", push)
 	m.Route(a, "POST /v1/blobs/info", blobInfo)
 	m.Route(a, "GET /v1/blobs/{hash}", getBlob)
@@ -111,6 +113,13 @@ func push(a *App, w http.ResponseWriter, r *http.Request) error {
 	quota := a.QuotaFor(&s.User)
 	use := newStorageUse()
 	results := make([]OpResult, 0, len(req.Ops))
+	// Changes before one that fails are saved, so they're signalled however this ends.
+	var changed []ID
+	defer func() {
+		if len(changed) > 0 {
+			a.signalSpaces(s.App, s.DeviceID, changed)
+		}
+	}()
 	for _, raw := range req.Ops {
 		var opID *ID
 		if s, ok := raw.Get("op_id").V.(string); ok && isID(s) {
@@ -126,7 +135,16 @@ func push(a *App, w http.ResponseWriter, r *http.Request) error {
 		var result OpResult
 		switch {
 		case perr == nil:
-			if err := a.DB.Run(func(c *Conn) (err error) { result, err = recordsPush(c, s, valid, quota, use); return }); err != nil {
+			if err := a.DB.Run(func(c *Conn) (err error) {
+				var spaces []ID
+				result, spaces, err = recordsPush(c, s, valid, quota, use)
+				for _, space := range spaces {
+					if !slices.Contains(changed, space) {
+						changed = append(changed, space)
+					}
+				}
+				return
+			}); err != nil {
 				return err
 			}
 		case opID != nil:

@@ -16,7 +16,7 @@ import (
 )
 
 // VersionString is the server's version.
-const VersionString = "0.22.2a"
+const VersionString = "0.23.0a"
 
 // Config is the settings, from environment variables (see README.md).
 type Config struct {
@@ -261,7 +261,10 @@ type App struct {
 	Limiter   *Limiter
 	Passwords *Passwords
 	Uploads   *UploadSlots
-	Config    *Config
+	Signals   *Signals
+	// serviceWatch notices Service Mode ending (signals.go).
+	serviceWatch serviceWatch
+	Config       *Config
 	// settings is the admin page's saved settings over Config (settings.go).
 	settings settingsCache
 	// backingUp is true while a backup runs (runBackup), nightly or Back Up Now.
@@ -298,6 +301,7 @@ func StartApp(config *Config) (*App, error) {
 		return nil, err
 	}
 	a.Blobs.ClearStalePartials(UnfinishedUploadDays * 24 * time.Hour)
+	a.followServiceMode()
 	return a, nil
 }
 
@@ -316,7 +320,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

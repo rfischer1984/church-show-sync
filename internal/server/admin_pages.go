@@ -75,9 +75,11 @@ func adminDeviceSignOut(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := a.DB.Run(func(c *Conn) error { return devicesAdminSignOut(c, id, &s.User) }); err != nil {
+	var owner ID
+	if err := a.DB.Run(func(c *Conn) (err error) { owner, err = devicesAdminSignOut(c, id, &s.User); return }); err != nil {
 		return deviceErr(err)
 	}
+	a.Signals.mayHaveSignedOut(owner)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

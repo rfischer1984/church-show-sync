@@ -40,6 +40,11 @@ func sharesSpaceName(ownerName string) string {
 	return "Shared by " + ownerName
 }
 
+// sharesOwnerPeople is everyone who sees this owner's shared folders, the owner included.
+func sharesOwnerPeople(c *Conn, owner ID) ([]ID, error) {
+	return queryAll(c, scanID, "SELECT m.user_id FROM members m JOIN share_spaces ss ON ss.space_id = m.space_id WHERE ss.owner_id = ?1", owner)
+}
+
 // sharesOwnerRenamed keeps the shared space's name in step when the owner's account is
 // renamed.
 func sharesOwnerRenamed(c *Conn, owner ID, name string) error {
@@ -49,10 +54,11 @@ func sharesOwnerRenamed(c *Conn, owner ID, name string) error {
 
 // sharesMirror runs after a push to space/id: when that's a shared folder's original, brings
 // its copy up to date, or removes the copy (and the share) when the original was deleted.
-// sharesMirror copies a pushed folder change into the folder's share; true when it wrote.
-func sharesMirror(c *Conn, s *Session, space, id ID) (bool, error) {
+// sharesMirror copies a pushed folder change into the folder's share, and returns
+// that share's space, or nil when the folder isn't shared.
+func sharesMirror(c *Conn, s *Session, space, id ID) (*ID, error) {
 	if s.App != sharesApp {
-		return false, nil
+		return nil, nil
 	}
 	var share ID
 	err := c.QueryRow(`SELECT f.space_id FROM spaces p
@@ -60,19 +66,19 @@ func sharesMirror(c *Conn, s *Session, space, id ID) (bool, error) {
              JOIN shared_folders f ON f.space_id = ss.space_id AND f.source_id = ?2
              WHERE p.id = ?1 AND p.kind = 'personal'`, space, id).Scan(&share)
 	if ok, err := noRows(err); !ok {
-		return false, err
+		return nil, err
 	}
 	source, err := recordsRecord(c, s.App, space, id)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if source != nil && !source.Deleted && source.Kind == sharesKind {
-		return true, sharesCopy(c, s.App, share, source)
+		return &share, sharesCopy(c, s.App, share, source)
 	}
 	if _, err := c.Exec("DELETE FROM shared_folders WHERE space_id = ?1 AND source_id = ?2", share, id); err != nil {
-		return false, err
+		return nil, err
 	}
-	return true, sharesRemoveCopy(c, s.App, share, id, s.User.Name, s.DeviceName)
+	return &share, sharesRemoveCopy(c, s.App, share, id, s.User.Name, s.DeviceName)
 }
 
 func sameRefs(a, b []BlobHash) bool {

@@ -370,6 +370,7 @@ func serve(config *server.Config) error {
 	case <-ctx.Done():
 	}
 	close(stop)
+	a.Signals.Stop()
 	_ = srv.Shutdown(context.Background())
 	return a.DB.Close()
 }

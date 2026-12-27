@@ -250,6 +250,11 @@ func activityFolders(c *Conn, g *libraryGroup, most int) ([]string, int, error) 
 	return names, total, nil
 }
 
+func scanID(r scanner) (id ID, err error) {
+	err = r.Scan(&id)
+	return
+}
+
 func scanString(r scanner) (s string, err error) {
 	err = r.Scan(&s)
 	return

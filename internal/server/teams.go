@@ -84,6 +84,7 @@ func teamsCreateHandler(a *App, w http.ResponseWriter, r *http.Request, s *Sessi
 	if err := a.DB.Run(func(c *Conn) (err error) { team, err = teamsCreate(c, s.User.ID, access, name); return }); err != nil {
 		return err
 	}
+	a.signalTeams(s.DeviceID, []ID{team.ID}, s.User.ID)
 	writeJSON(w, http.StatusCreated, team)
 	return nil
 }
@@ -151,6 +152,7 @@ func changeMember(a *App, w http.ResponseWriter, s *Session, access teamsAccess,
 	if err := a.DB.Run(func(c *Conn) error { return teamsChangeMember(c, team, s.User.ID, access, user, role) }); err != nil {
 		return err
 	}
+	a.signalTeams(s.DeviceID, []ID{team}, user)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

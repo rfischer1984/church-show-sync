@@ -166,43 +166,44 @@ func (u *storageUse) applied(c *Conn, space ID, old *Record, op *ValidOp, mirror
 }
 
 // recordsPush applies one edit in its own transaction. Bodies count against the space
-// owner's quota.
-func recordsPush(c *Conn, s *Session, op *ValidOp, quota *uint64, use *storageUse) (OpResult, error) {
+// owner's quota. Also returns the spaces it changed: none unless it was applied.
+func recordsPush(c *Conn, s *Session, op *ValidOp, quota *uint64, use *storageUse) (OpResult, []ID, error) {
 	var res OpResult
+	var changed []ID
 	cached := maps.Clone(use.used)
 	err := c.Tx(true, func() error {
 		var err error
-		res, err = recordsPushIn(c, s, op, quota, use)
+		res, changed, err = recordsPushIn(c, s, op, quota, use)
 		return err
 	})
 	if err != nil {
-		use.used = cached // rolled back: nothing changed
+		use.used, changed = cached, nil // rolled back: nothing changed
 	}
-	return res, err
+	return res, changed, err
 }
 
 // recordsPushIn applies a sync edit.
-func recordsPushIn(c *Conn, s *Session, op *ValidOp, quota *uint64, use *storageUse) (OpResult, error) {
+func recordsPushIn(c *Conn, s *Session, op *ValidOp, quota *uint64, use *storageUse) (OpResult, []ID, error) {
 	share, err := sharesIsShareSpace(c, op.Space)
 	if err != nil {
-		return OpResult{}, err
+		return OpResult{}, nil, err
 	}
 	if share {
-		return OpResult{OpID: op.OpID, Outcome: outcomeDenied(sharesReadOnly)}, nil
+		return OpResult{OpID: op.OpID, Outcome: outcomeDenied(sharesReadOnly)}, nil, nil
 	}
 	digest := op.Digest()
 	uid, app := s.User.ID, s.App
 	role, err := spacesRole(c, uid, op.Space)
 	if err != nil {
-		return OpResult{}, err
+		return OpResult{}, nil, err
 	}
 	saved, err := recordsSaved(c, s, op.OpID)
 	if err != nil {
-		return OpResult{}, err
+		return OpResult{}, nil, err
 	}
 	existing, err := recordsRecord(c, app, op.Space, op.ID)
 	if err != nil {
-		return OpResult{}, err
+		return OpResult{}, nil, err
 	}
 	facts := Facts{Role: role, Existing: existing}
 	if saved != nil {
@@ -214,38 +215,43 @@ func recordsPushIn(c *Conn, s *Session, op *ValidOp, quota *uint64, use *storage
 	}
 	decision, err := decide(op, digest, &facts, look)
 	if err != nil {
-		return OpResult{}, err
+		return OpResult{}, nil, err
 	}
 	var outcome Outcome
+	var changed []ID
 	if decision.Kind == decisionApply {
 		rev := decision.Rev
 		seq, err := nextSeq(c)
 		if err != nil {
-			return OpResult{}, err
+			return OpResult{}, nil, err
 		}
 		if err := recordsWrite(c, s, op, rev, seq); err != nil {
-			return OpResult{}, err
+			return OpResult{}, nil, err
 		}
 		if err := recordsSave(c, s, op, digest, Saved{Applied: true, Rev: rev, Seq: seq}); err != nil {
-			return OpResult{}, err
+			return OpResult{}, nil, err
 		}
-		mirrored, err := sharesMirror(c, s, op.Space, op.ID)
+		share, err := sharesMirror(c, s, op.Space, op.ID)
 		if err != nil {
-			return OpResult{}, err
+			return OpResult{}, nil, err
 		}
-		if err := use.applied(c, op.Space, existing, op, mirrored); err != nil {
-			return OpResult{}, err
+		if err := use.applied(c, op.Space, existing, op, share != nil); err != nil {
+			return OpResult{}, nil, err
+		}
+		changed = []ID{op.Space}
+		if share != nil {
+			changed = append(changed, *share)
 		}
 		outcome = outcomeOK(rev, seq)
 	} else {
 		outcome = decision.Outcome(existing)
 		if decision.Kind == decisionConflict {
 			if err := recordsSave(c, s, op, digest, Saved{}); err != nil {
-				return OpResult{}, err
+				return OpResult{}, nil, err
 			}
 		}
 	}
-	return OpResult{OpID: op.OpID, Outcome: outcome}, nil
+	return OpResult{OpID: op.OpID, Outcome: outcome}, changed, nil
 }
 
 // recordsSaved is the earlier result for this op_id, with the digest of the change it was for.

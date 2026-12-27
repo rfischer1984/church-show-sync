@@ -254,9 +254,9 @@ func deviceShares(c *Conn, user ID) ([]DeviceShare, error) {
 }
 
 // devicesAdminSignOut signs out any computer and records it for the Sync Activity page.
-// errNotFound when no computer has this id.
-func devicesAdminSignOut(c *Conn, id ID, by *User) error {
-	return c.Tx(true, func() error {
+// Returns whose computer it was; errNotFound when no computer has this id.
+func devicesAdminSignOut(c *Conn, id ID, by *User) (owner ID, err error) {
+	err = c.Tx(true, func() error {
 		d := activityDetail{By: by.Name, DeviceID: id}
 		err := c.QueryRow("SELECT d.name, d.app, u.id, u.name FROM devices d JOIN users u ON u.id = d.user_id WHERE d.id = ?1", id).
 			Scan(&d.Device, &d.App, &d.Account, &d.Owner)
@@ -272,6 +272,8 @@ func devicesAdminSignOut(c *Conn, id ID, by *User) error {
 		if err := deviceInfoForgetDevice(c, id); err != nil {
 			return err
 		}
+		owner = d.Account
 		return activityRecord(c, now(), storedSignOut, by.ID, d)
 	})
+	return owner, err
 }

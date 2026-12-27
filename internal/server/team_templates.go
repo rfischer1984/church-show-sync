@@ -100,6 +100,7 @@ func createTemplate(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { out, err = templatesCreate(c, s, team, req.OperationID, draft); return }); err != nil {
 		return templateErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
 	w.WriteHeader(http.StatusCreated)
@@ -120,6 +121,7 @@ func updateTemplate(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { out, err = templatesUpdate(c, s, team, id, draft); return }); err != nil {
 		return templateErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
@@ -132,6 +134,7 @@ func deleteTemplate(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { return templatesDelete(c, s, team, id) }); err != nil {
 		return templateErr(err)
 	}
+	a.signalTeams(s.DeviceID, []ID{team})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

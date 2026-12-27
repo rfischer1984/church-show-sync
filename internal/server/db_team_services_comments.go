@@ -148,9 +148,9 @@ func teamServicesPostComment(c *Conn, team, service ID, s *Session, draft Commen
 }
 
 // teamServicesReadComments moves the user's read position up to a comment, given by its id
-// or its cursor.
-func teamServicesReadComments(c *Conn, team, service ID, s *Session, byID *ID, cursor int64) error {
-	return c.Tx(true, func() error {
+// or its cursor. Reports whether that moved it: it never moves back.
+func teamServicesReadComments(c *Conn, team, service ID, s *Session, byID *ID, cursor int64) (moved bool, err error) {
+	err = c.Tx(true, func() error {
 		a, err := loadAccess(c, team, service, s, false)
 		if err != nil {
 			return err
@@ -167,8 +167,10 @@ func teamServicesReadComments(c *Conn, team, service ID, s *Session, byID *ID, c
 			}
 			return invalid("That comment couldn't be found.")
 		}
-		_, err = c.Exec(`INSERT INTO team_service_reads(service_id, user_id, through) VALUES(?1, ?2, ?3)
-         ON CONFLICT(service_id, user_id) DO UPDATE SET through = MAX(through, excluded.through)`, service, a.user.ID, position)
+		n, err := c.Changed(`INSERT INTO team_service_reads(service_id, user_id, through) VALUES(?1, ?2, ?3)
+         ON CONFLICT(service_id, user_id) DO UPDATE SET through = excluded.through WHERE excluded.through > through`, service, a.user.ID, position)
+		moved = n > 0
 		return err
 	})
+	return moved, err
 }

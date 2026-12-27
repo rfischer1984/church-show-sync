@@ -216,9 +216,19 @@ func (s *T) do(method, uri, token string, body io.Reader, headers ...string) Res
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
+	r := send(req)
+	if r.Code == 0 {
+		s.t.Fatal(string(r.Bytes))
+	}
+	return r
+}
+
+// send sends a request and reads the answer. A request that failed has code 0 and the reason
+// in Bytes.
+func send(req *http.Request) Res {
 	res, err := client.Do(req)
 	if err != nil {
-		s.t.Fatal(err)
+		return Res{Bytes: []byte(err.Error())}
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)

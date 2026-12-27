@@ -222,6 +222,13 @@ type ChangesQuery struct {
 	Limit *int  `json:"limit"`
 }
 
+// WaitQuery is what a computer asks with for its next signal: the marker from its last answer,
+// and how long to hold the request (WaitMax at most, and by default).
+type WaitQuery struct {
+	Since   *string `json:"since"`
+	Seconds *int64  `json:"seconds"`
+}
+
 // RawPushRequest is a push as received: each op is parsed on its own, so one bad op can't
 // fail the rest.
 type RawPushRequest struct {
@@ -286,6 +293,8 @@ type UpdateInfo struct {
 	// True when `latest` is newer than the version asked about.
 	Available bool         `json:"available"`
 	Latest    *ReleaseInfo `json:"latest"`
+	// True while Service Mode holds updates back, so there may be a newer version after all.
+	Paused bool `json:"paused"`
 }
 
 // ------------------------------------------------------------------ account management (admins)

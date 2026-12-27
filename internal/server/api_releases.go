@@ -33,19 +33,23 @@ func checkUpdate(a *App, w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// While Service Mode is on (an admin page feature the Rust server doesn't have), the answer
-	// is the one for an app with nothing published: no update.
+	// is the one for an app with nothing published, except that it says why.
+	info := UpdateInfo{}
 	var latest *Release
 	if err := a.DB.Run(func(c *Conn) error {
-		paused, err := serviceModeOn(c, now())
-		if err != nil || paused != nil {
+		on, err := serviceModeOn(c, now())
+		if err != nil {
 			return err
+		}
+		if on != nil {
+			info.Paused = true
+			return nil
 		}
 		latest, err = releasesLatest(c, app, platform)
 		return err
 	}); err != nil {
 		return err
 	}
-	info := UpdateInfo{}
 	if latest != nil {
 		info.Available = q.Current == nil || Newer(string(latest.Version), *q.Current) > 0
 		ri := releaseInfo(*latest)
@@ -132,6 +136,7 @@ func publishRelease(a *App, w http.ResponseWriter, r *http.Request) error {
 	if !added {
 		return apiErr(http.StatusConflict, "That version is already published for that platform. Use a new version number, or remove the old one first.")
 	}
+	a.signalReleases()
 	w.WriteHeader(http.StatusCreated)
 	return nil
 }
@@ -155,6 +160,7 @@ func removeRelease(a *App, w http.ResponseWriter, r *http.Request) error {
 	if !removed {
 		return apiErr(http.StatusNotFound, "There's no such release.")
 	}
+	a.signalReleases()
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -264,6 +270,7 @@ func publishBundle(a *App, w http.ResponseWriter, r *http.Request) error {
 	if !added {
 		return apiErr(http.StatusConflict, fmt.Sprintf("%s %s was published by another upload while this one was checked. Nothing more was listed.", m.App, m.Version))
 	}
+	a.signalReleases()
 	writeJSON(w, 200, map[string]any{"app": m.App, "version": m.Version, "platforms": platforms})
 	return nil
 }

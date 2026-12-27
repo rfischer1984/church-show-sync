@@ -74,6 +74,7 @@ func shareFolder(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { space, err = sharesShare(c, owner.ID, owner.Name, req.FolderID); return }); err != nil {
 		return err
 	}
+	a.signalSpaces(sharesApp, s.DeviceID, []ID{space})
 	writeJSON(w, http.StatusOK, ShareCreated{SpaceID: space})
 	return nil
 }
@@ -103,12 +104,13 @@ func unshareFolder(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { return sharesUnshare(c, space, folder, &s.User) }); err != nil {
 		return err
 	}
+	a.signalSpaces(sharesApp, s.DeviceID, []ID{space})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
 func addShareMember(a *App, w http.ResponseWriter, r *http.Request) error {
-	_, space, id, err := sharePath(a, r, "user")
+	s, space, id, err := sharePath(a, r, "user")
 	if err != nil {
 		return err
 	}
@@ -119,18 +121,20 @@ func addShareMember(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) error { return sharesAddMember(c, space, user.ID) }); err != nil {
 		return err
 	}
+	a.signalSpaces(sharesApp, s.DeviceID, []ID{space})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
 func removeShareMember(a *App, w http.ResponseWriter, r *http.Request) error {
-	_, space, user, err := sharePath(a, r, "user")
+	s, space, user, err := sharePath(a, r, "user")
 	if err != nil {
 		return err
 	}
 	if err := a.DB.Run(func(c *Conn) error { return sharesRemoveMember(c, space, user) }); err != nil {
 		return err
 	}
+	a.signalSpaces(sharesApp, s.DeviceID, []ID{space}, user)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
