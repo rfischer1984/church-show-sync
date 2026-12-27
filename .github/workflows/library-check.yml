@@ -1,0 +1,20 @@
+name: Library check
+on:
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check the libraries for known security problems
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Check the admin page's build tools
+        run: npm audit

@@ -16,6 +16,10 @@ Test only on a server you run yourself. Don't include passwords or anyone's real
 
 This is a small volunteer project, so a reply may take a few days. You'll be named in the release notes for the fix if you want to be.
 
+## Who can read the files
+
+Connections use HTTPS, but the server doesn't encrypt the files it stores. Whoever runs the server can read everyone's library, and so can anyone who gets a copy of its data folder or a backup. Passwords are stored only as hashes. Sign in only to a server run by someone you trust, and keep backups somewhere private.
+
 ## Versions
 
 Only the newest version gets security fixes.
