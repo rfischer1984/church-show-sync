@@ -225,7 +225,7 @@ func (p *person) wake() {
 // ------------------------------------------------------------------ the route
 
 func waitForSignal(a *App, w http.ResponseWriter, r *http.Request) error {
-	s, err := session(a, r)
+	s, err := listeningSession(a, r)
 	if err != nil {
 		return err
 	}
@@ -241,7 +241,7 @@ func waitForSignal(a *App, w http.ResponseWriter, r *http.Request) error {
 		since = *q.Since
 	}
 	out, err := a.Signals.wait(r.Context(), s, since, time.Duration(seconds)*time.Second, func() error {
-		_, err := session(a, r)
+		_, err := listeningSession(a, r)
 		return err
 	})
 	if err != nil {

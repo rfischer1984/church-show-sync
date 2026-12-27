@@ -193,7 +193,7 @@ func accountsCreateDevice(c *Conn, userID ID, app Name, name, tokenHash string) 
 
 // accountsAuthenticate finds the signed-in device with this token, if its account is turned
 // on. Notes when the device was last seen (at most once a minute) and what the request says
-// about it (deviceInfoNext; seen may be nil): its device_info row comes with the device, and
+// about it (deviceInfoNext), or nothing when seen is nil: its device_info row comes with the device, and
 // when either is due both are written in one transaction.
 func accountsAuthenticate(c *Conn, tokenHash string, seen *deviceSeen) (*Session, error) {
 	var s Session
@@ -206,13 +206,12 @@ func accountsAuthenticate(c *Conn, tokenHash string, seen *deviceSeen) (*Session
 		return nil, err
 	}
 	s.User = u
+	if seen == nil {
+		return &s, nil
+	}
 	t := now()
 	seenDue := t-lastSeen > 60
-	var next storedDeviceInfo
-	infoDue := false
-	if seen != nil {
-		next, infoDue = deviceInfoNext(stored(), seen, t)
-	}
+	next, infoDue := deviceInfoNext(stored(), seen, t)
 	if !seenDue && !infoDue {
 		return &s, nil
 	}

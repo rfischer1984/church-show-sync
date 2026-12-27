@@ -290,6 +290,17 @@ func visibleASCII(s string) bool {
 
 // session is who the request is from, by its bearer token.
 func session(a *App, r *http.Request) (*Session, error) {
+	return authenticated(a, r, requestSeen(a, r))
+}
+
+// listeningSession is session for a request that only waits for a signal. It isn't recorded as
+// a check-in: Ready and Up to date on the admin page mean a computer fetched since a change,
+// not that it was told about one.
+func listeningSession(a *App, r *http.Request) (*Session, error) {
+	return authenticated(a, r, nil)
+}
+
+func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) {
 	h := r.Header.Get("Authorization")
 	token, ok := strings.CutPrefix(h, "Bearer ")
 	token = strings.TrimSpace(token)
@@ -297,7 +308,6 @@ func session(a *App, r *http.Request) (*Session, error) {
 		return nil, apiErr(http.StatusUnauthorized, "Sign in first.")
 	}
 	th := tokenHash(token)
-	seen := requestSeen(a, r)
 	var s *Session
 	if err := a.DB.Run(func(c *Conn) (err error) { s, err = accountsAuthenticate(c, th, seen); return }); err != nil {
 		return nil, err

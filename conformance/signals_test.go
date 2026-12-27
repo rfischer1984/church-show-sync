@@ -456,3 +456,31 @@ func TestAHundredWaitingComputersDontHoldUpTheServer(t *testing.T) {
 	}
 	t.Logf("all of them were told within %v", time.Since(start))
 }
+
+// Ready on the Service Mode page means the computer fetched since the show's last save. Hearing
+// that there's something to fetch isn't fetching it.
+func TestAComputerThatOnlyHeardASignalIsntReady(t *testing.T) {
+	t.Parallel()
+	s := smNew(t)
+	ready := func() any {
+		t.Helper()
+		for _, c := range arr(get(s.state(s.show()), "computers")) {
+			if get(c, "account", "id") == s.alice.id {
+				return get(c, "ready")
+			}
+		}
+		t.Fatal("Alice's computer isn't listed")
+		return nil
+	}
+	alice := s.listen("Alice", s.alice.token)
+	// Check-ins are recorded at most once a minute, so make the last one older than that.
+	s.exec("UPDATE devices SET last_seen = ?1", time.Now().Unix()-100)
+	s.exec("UPDATE team_service_versions SET updated_at = ?1", time.Now().Unix()-50)
+	held := alice.hold(20)
+	stillHeld(t, held, "Alice")
+	s.create("/v1/teams/"+s.teamID, s.owner, tsID(), tsID(), tsBody([]any{}))
+	eq(t, kinds(answered(t, held, "Alice").V), "teams")
+	eq(t, ready(), false, "told about a change")
+	s.send("GET", "/v1/teams/"+s.teamID+"/services", s.alice, nil, 200)
+	eq(t, ready(), true, "fetched it")
+}
