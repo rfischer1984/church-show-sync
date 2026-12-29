@@ -22,6 +22,16 @@ Connections use HTTPS, but the server doesn't encrypt the files it stores. Whoev
 
 The server's own Safety Copies, made before an update, hold the same accounts and password hashes as a backup.
 
+## Local Connections
+
+Local Connections are off until you turn them on. They're encrypted with a key the server makes for itself. Church Show shows the Server Code, which is worked out from that key, and sends nothing until you say that the code matches. After that it accepts only that key.
+
+The key is in `local-identity.pem` in the data folder. It isn't in backups or Safety Copies. Anyone who gets that file can pretend to be your server on your network. To replace it, turn Local Connections off, remove the file and turn them on again. Every computer then asks to compare the new code.
+
+The server accepts these connections only from private network addresses. Don't forward port 47811 on your router, because Docker can hide where a visitor comes from.
+
+While it's announcing itself, the server sends its name, ID and port to everyone on its network every five seconds. You can turn that off.
+
 ## The first admin
 
 Until the first account is made, anyone who can open the server's address can see that it has none. Making the first admin needs the Setup Code from the server's log, so only people who can read the log can do it. The code changes at each start and stops working once there's an account.

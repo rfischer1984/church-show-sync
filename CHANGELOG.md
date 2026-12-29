@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.0a
+
+You can go back to 0.25.1a without losing anything. Local Connections then stop, and computers use the web address.
+
+New:
+- Added Local Connections: encrypted connections on your own network, without a web address. They're off until you turn them on under Settings or in the setup file. They need Church Show 0.91.0 or newer.
+- A server on your own computer or network can announce itself, so Church Show can list it by name.
+- The Server Code on the admin page shows that a computer is talking to the right server.
+- You can run a server without a web address, for computers on one network.
+
 ## 0.25.1a
 
 Servers on 0.25.0a can't tell you about this version. Update them once by hand, as the README says.
