@@ -476,6 +476,10 @@ dialog p { margin: 6px 0; }
         <p id="copy-space-flag-text"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="email-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+        <p><a href="#settings/email">Open Email</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
 <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#203460"/><stop offset=".55" stop-color="#a3bcff"/><stop offset="1" stop-color="#445888"/></linearGradient>
@@ -887,8 +891,13 @@ dialog p { margin: 6px 0; }
         <div class="msg" id="copy-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="email-title">
-        <h2 id="email-title">Email</h2>
-        <p class="muted">The server can send email through your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <h2 id="email-title" tabindex="-1">Email</h2>
+        <p class="muted">The server emails every admin when backups fail twice in a row, when they work again, when files are lost and when a backup disk is low on space. It uses your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <div class="warning" id="email-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+          <p id="email-warning-since"></p>
+          <p id="email-warning-reason"></p>
+        </div>
         <fieldset class="team-fields setting-fields" id="email-fields" aria-labelledby="email-title">
           <div class="narrow">
             <label for="email-host">Mail server</label>
@@ -1838,6 +1847,11 @@ async function loadBackupWarning(current) {
     $('copy-flag-reason').textContent = failureReason(copy);
     showSpaceOnDashboard(info);
 }
+async function loadEmailWarning(current) {
+    const info = await api('GET', '/v1/admin/email');
+    if (current())
+        $('email-flag').hidden = !info.failure;
+}
 onReleases(list => {
     const apps = new Set(list.map(r => r.app)).size;
     stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -1846,6 +1860,7 @@ function showDashboard() {
     void loadHealth();
     void load(dashSay, loadCounts);
     void load(dashSay, loadBackupWarning);
+    void load(dashSay, loadEmailWarning);
     void loadReleases();
 }
 function resetDashboard() {
@@ -1854,6 +1869,7 @@ function resetDashboard() {
     $('backup-flag').hidden = true;
     $('files-flag').hidden = true;
     $('copy-flag').hidden = true;
+    $('email-flag').hidden = true;
     resetSpace();
     dashSay('');
 }
@@ -2837,8 +2853,16 @@ function updateEmailButtons() {
     $('email-save').disabled = !changed;
     $('email-test').disabled = changed || !loadedEmail?.host;
 }
+/** The warning stays until an email can be sent. */
+function showEmailTrouble(info) {
+    const failure = info?.failure;
+    $('email-warning').hidden = !failure;
+    $('email-warning-since').textContent = failure ? 'Since ' + when(failure.since) + '. The newest email that failed was to ' + failure.to + '.' : '';
+    $('email-warning-reason').textContent = failure ? 'Reason: ' + failure.reason : '';
+}
 function fillEmail(info) {
     loadedEmail = info;
+    showEmailTrouble(info);
     mailHostInput.value = info.host;
     mailPortInput.value = String(info.port);
     mailSecurity.value = info.security;
@@ -2859,13 +2883,18 @@ function showEmail() {
     const still = emailRequests.next();
     void load(emailSay, async (current) => {
         const info = await api('GET', emailUrl);
-        if (current() && still() && !emailChanged())
+        if (!current() || !still())
+            return;
+        if (emailChanged())
+            showEmailTrouble(info);
+        else
             fillEmail(info);
     });
 }
 function resetEmail() {
     emailRequests.drop();
     loadedEmail = null;
+    showEmailTrouble(null);
     emailSay('');
     for (const control of emailControls)
         control.value = '';
@@ -2905,6 +2934,9 @@ $('email-test').addEventListener('click', () => {
         }
         finally {
             label.textContent = 'Send Test Email';
+            const info = await api('GET', emailUrl).catch(() => null);
+            if (info && current())
+                showEmailTrouble(info);
         }
     });
 });
@@ -3169,7 +3201,7 @@ function showSettingsPage(page, touched) {
     showStorage(page);
     showBackups(page.backups);
 }
-/** Shows the page; the address #settings/backups goes to the Backups card. */
+/** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
 function showSettings(path) {
     const user = me();
     $('settings-name').textContent = user?.name ?? '';
@@ -3187,6 +3219,8 @@ function showSettings(path) {
         showSettingsPage(page);
         if (path[0] === 'backups')
             $('backups-title').focus();
+        if (path[0] === 'email')
+            $('email-title').focus();
     });
 }
 function resetSettings() {

@@ -169,6 +169,7 @@ func (a *App) backupWorked(place backupPlace, file string, made int64, review fi
 	}
 	next.Checked = checked
 	a.backupStatus.set(a.DB, place, next, file)
+	a.emails.look()
 }
 
 // backupsChecked notes a finished weekly check: how each backup came out, the files found
@@ -185,6 +186,7 @@ func (a *App) backupsChecked(place backupPlace, checked map[string]string, damag
 		next.Damaged = damaged.sorted()
 	}
 	a.backupStatus.set(a.DB, place, next, "")
+	a.emails.look()
 }
 
 // backupFailed notes a Failed Backup and why it failed.
@@ -200,6 +202,7 @@ func (a *App) backupFailed(place backupPlace, reason error) {
 	failure.Reason = reason.Error()
 	next.Failure = &failure
 	a.backupStatus.set(a.DB, place, next, "")
+	a.emails.look()
 }
 
 // secondCopySearched notes that the Second Copy was looked in for these lost files (all of them when
@@ -225,6 +228,7 @@ func (a *App) secondCopySearched(looked, found hashSet) {
 	if changed {
 		next.Lost, next.BackupOnly = lost, kept
 		a.backupStatus.set(a.DB, mainBackups, next, "")
+		a.emails.look()
 	}
 }
 
@@ -238,4 +242,5 @@ func (a *App) doubt(hash BlobHash) {
 	}
 	next.Damaged = append(slices.Clone(next.Damaged), hash)
 	a.backupStatus.set(a.DB, mainBackups, next, "")
+	a.emails.look()
 }

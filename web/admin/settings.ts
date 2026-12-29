@@ -202,7 +202,7 @@ function showSettingsPage(page: SettingsPage, touched?: SettingCard): void {
   showBackups(page.backups);
 }
 
-/** Shows the page; the address #settings/backups goes to the Backups card. */
+/** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
 export function showSettings(path: string[]): void {
   const user = me();
   $('settings-name').textContent = user?.name ?? '';
@@ -217,6 +217,7 @@ export function showSettings(path: string[]): void {
     if (!current() || !still()) return;
     showSettingsPage(page);
     if (path[0] === 'backups') $('backups-title').focus();
+    if (path[0] === 'email') $('email-title').focus();
   });
 }
 

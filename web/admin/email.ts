@@ -36,8 +36,17 @@ function updateEmailButtons(): void {
   $<HTMLButtonElement>('email-test').disabled = changed || !loadedEmail?.host;
 }
 
+/** The warning stays until an email can be sent. */
+function showEmailTrouble(info: EmailInfo | null): void {
+  const failure = info?.failure;
+  $('email-warning').hidden = !failure;
+  $('email-warning-since').textContent = failure ? 'Since ' + when(failure.since) + '. The newest email that failed was to ' + failure.to + '.' : '';
+  $('email-warning-reason').textContent = failure ? 'Reason: ' + failure.reason : '';
+}
+
 function fillEmail(info: EmailInfo): void {
   loadedEmail = info;
+  showEmailTrouble(info);
   mailHostInput.value = info.host;
   mailPortInput.value = String(info.port);
   mailSecurity.value = info.security;
@@ -59,13 +68,16 @@ export function showEmail(): void {
   const still = emailRequests.next();
   void load(emailSay, async current => {
     const info = await api<EmailInfo>('GET', emailUrl);
-    if (current() && still() && !emailChanged()) fillEmail(info);
+    if (!current() || !still()) return;
+    if (emailChanged()) showEmailTrouble(info);
+    else fillEmail(info);
   });
 }
 
 export function resetEmail(): void {
   emailRequests.drop();
   loadedEmail = null;
+  showEmailTrouble(null);
   emailSay('');
   for (const control of emailControls) control.value = '';
   $('email-password-help').textContent = '';
@@ -103,6 +115,8 @@ $('email-test').addEventListener('click', () => {
       if (current()) sayOk(emailBox, 'Sent to ' + sent.sent_to + '. If it doesn\'t arrive in a few minutes, check the junk folder.');
     } finally {
       label.textContent = 'Send Test Email';
+      const info = await api<EmailInfo>('GET', emailUrl).catch(() => null);
+      if (info && current()) showEmailTrouble(info);
     }
   });
 });

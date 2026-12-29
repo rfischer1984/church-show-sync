@@ -104,6 +104,29 @@ func (a *App) spaceMeasured(place backupPlace, m *spaceMeasure) {
 		}
 		s.judge(a.DB, p, s.measured[p], other)
 	}
+	a.emails.look()
+}
+
+// spaceNow is a place's warning and the folder it's about. room: the disk was measured and has
+// enough. A place that couldn't be measured has neither.
+type spaceNow struct {
+	warning *SpaceWarning
+	folder  string
+	room    bool
+}
+
+func (a *App) spaceNow() map[backupPlace]spaceNow {
+	s := &a.space
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[backupPlace]spaceNow{}
+	for _, place := range backupPlaces {
+		if m := s.measured[place]; m != nil {
+			// A record without a warning is one that may still hold (judge).
+			out[place] = spaceNow{s.low[place], m.folder, s.low[place] == nil && s.record(a.DB, place) == nil}
+		}
+	}
+	return out
 }
 
 // judge sets a place's warning from its measure and the other place's. The caller holds mu.

@@ -283,6 +283,8 @@ type App struct {
 	secondCopy *secondCopy
 	// space is whether the backup disks have room for the next backup (disk_space.go).
 	space diskSpace
+	// emails tells the admins about backups (backup_emails.go).
+	emails *emailer
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).
 	housekept time.Time
 }
@@ -334,7 +336,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

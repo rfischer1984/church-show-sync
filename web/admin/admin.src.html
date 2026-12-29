@@ -91,6 +91,10 @@
         <p id="copy-space-flag-text"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="email-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+        <p><a href="#settings/email">Open Email</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -498,8 +502,13 @@
         <div class="msg" id="copy-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="email-title">
-        <h2 id="email-title">Email</h2>
-        <p class="muted">The server can send email through your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <h2 id="email-title" tabindex="-1">Email</h2>
+        <p class="muted">The server emails every admin when backups fail twice in a row, when they work again, when files are lost and when a backup disk is low on space. It uses your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <div class="warning" id="email-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+          <p id="email-warning-since"></p>
+          <p id="email-warning-reason"></p>
+        </div>
         <fieldset class="team-fields setting-fields" id="email-fields" aria-labelledby="email-title">
           <div class="narrow">
             <label for="email-host">Mail server</label>

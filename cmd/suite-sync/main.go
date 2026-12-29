@@ -356,6 +356,7 @@ func serve(config *server.Config) error {
 	stop := make(chan struct{})
 	go server.Nightly(a, stop)
 	go server.SecondCopies(a, stop)
+	go server.BackupEmails(a, stop)
 	go server.MaintainTemplates(a, stop)
 	ln, err := net.Listen("tcp", config.Addr)
 	if err != nil {

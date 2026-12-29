@@ -56,6 +56,8 @@ type EmailInfo struct {
 	PasswordSaved bool   `json:"password_saved"`
 	Updated       *int64 `json:"updated,omitempty"`
 	UpdatedBy     string `json:"updated_by,omitempty"`
+	// Failure is null unless the newest email couldn't be sent.
+	Failure *EmailFailure `json:"failure"`
 }
 
 // EmailSave is a save's body: every setting. An empty host turns email off. Password is left
@@ -274,6 +276,7 @@ func adminEmail(a *App, w http.ResponseWriter, r *http.Request) error {
 }
 
 func writeEmailInfo(a *App, w http.ResponseWriter) error {
+	failure := a.emails.failure(a.DB)
 	return answerRead(a, w, serviceErr, func(c *Conn) (*EmailInfo, error) {
 		m, err := mailRow(c)
 		if err != nil {
@@ -287,7 +290,7 @@ func writeEmailInfo(a *App, w http.ResponseWriter) error {
 			slog.Warn("reading the mail password failed: " + err.Error())
 		}
 		return &EmailInfo{Host: m.Host, Port: m.Port, Security: m.Security, User: m.User, From: m.From,
-			PasswordSaved: password != "", Updated: &m.Updated, UpdatedBy: m.UpdatedBy}, nil
+			PasswordSaved: password != "", Updated: &m.Updated, UpdatedBy: m.UpdatedBy, Failure: failure}, nil
 	})
 }
 
@@ -312,6 +315,7 @@ func adminEmailSave(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(save); err != nil {
 		return err
 	}
+	a.emails.settingsChanged()
 	slog.Info("email settings changed", slog.String("by", s.User.Email))
 	return writeEmailInfo(a, w)
 }
@@ -324,6 +328,7 @@ func adminEmailTest(a *App, w http.ResponseWriter, r *http.Request) error {
 	}
 	err = a.SendEmail(s.User.Email, "Test email from Church Show Sync",
 		"Email from your sync server works.\n\n"+s.User.Name+" sent this test from the Settings page.\n")
+	a.emails.tested(a.DB, s.User.Email, err)
 	if err != nil {
 		slog.Warn("test email not sent: " + err.Error())
 		return err

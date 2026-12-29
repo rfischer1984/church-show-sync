@@ -6,7 +6,7 @@ import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
 import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
 import { resetSpace, showSpaceOnDashboard } from './disk-space.js';
-import type { Account, AdminDevices, BackupsInfo, Health, Teams } from './types.js';
+import type { Account, AdminDevices, BackupsInfo, EmailInfo, Health, Teams } from './types.js';
 
 const dashSay = messenger($('dash-msg'));
 
@@ -70,6 +70,11 @@ async function loadBackupWarning(current: Current): Promise<void> {
   showSpaceOnDashboard(info);
 }
 
+async function loadEmailWarning(current: Current): Promise<void> {
+  const info = await api<EmailInfo>('GET', '/v1/admin/email');
+  if (current()) $('email-flag').hidden = !info.failure;
+}
+
 onReleases(list => {
   const apps = new Set(list.map(r => r.app)).size;
   stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -79,6 +84,7 @@ export function showDashboard(): void {
   void loadHealth();
   void load(dashSay, loadCounts);
   void load(dashSay, loadBackupWarning);
+  void load(dashSay, loadEmailWarning);
   void loadReleases();
 }
 
@@ -87,6 +93,7 @@ export function resetDashboard(): void {
   $('backup-flag').hidden = true;
   $('files-flag').hidden = true;
   $('copy-flag').hidden = true;
+  $('email-flag').hidden = true;
   resetSpace();
   dashSay('');
 }

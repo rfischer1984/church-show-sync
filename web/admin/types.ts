@@ -366,6 +366,8 @@ export interface EmailInfo {
   password_saved: boolean;
   updated?: number;
   updated_by?: string;
+  /** Set while the newest email couldn't be sent. */
+  failure: { since: number; to: string; reason: string } | null;
 }
 
 export interface BackupMade {
