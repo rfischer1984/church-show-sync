@@ -54,6 +54,13 @@ same_file() {
   cmp "$work/picture" "$work/back" || fail "the uploaded file came back different"
 }
 
+# newest_copy: the newest Safety Copy's name. The time comes first in it.
+newest_copy() {
+  rm -rf "$work/copies"
+  docker cp "$run:/data/safety-copies" "$work/copies" > /dev/null
+  find "$work/copies" -name '*.sqlite' -exec basename {} \; | sort | tail -1
+}
+
 say "The image has no shell and doesn't run as root"
 if docker run --rm --entrypoint sh "$image" -c true 2> /dev/null; then fail "there's a shell"; fi
 [ "$(docker inspect -f '{{.Config.User}}' "$image")" = 10001:10001 ] || fail "wrong user"
@@ -83,9 +90,7 @@ add_admin
 upload "$(sign_in)"
 start "$image" "$run-old"
 same_file "$(sign_in)"
-docker cp "$run:/data/safety-copies" "$work/copies"
-copy=$(basename "$(find "$work/copies" -name '*.sqlite' | head -1)")
-[ -n "$copy" ] || fail "the update made no Safety Copy"
+[ -n "$(newest_copy)" ] || fail "the update made no Safety Copy"
 
 say "Going back to it, and forward again"
 start "$before" "$run-old"
@@ -94,6 +99,7 @@ start "$image" "$run-old"
 same_file "$(sign_in)"
 
 say "Restoring the Safety Copy"
+copy=$(newest_copy)
 docker rm -f "$run" > /dev/null
 docker run --rm -v "$run-old:/data" "$image" restore "/data/safety-copies/$copy"
 start "$image" "$run-old"

@@ -45,7 +45,7 @@ func TestUpdateCheckIsDaily(t *testing.T) {
 			w.WriteHeader(500)
 			return
 		}
-		_, _ = io.WriteString(w, `{"tag_name":"v999.0.0","assets":[{"name":"compose.yaml"}]}`)
+		_, _ = io.WriteString(w, `[{"tag_name":"v999.0.0","assets":[{"name":"compose.yaml"}]}]`)
 	})
 	start := now()
 	for _, step := range []struct {
