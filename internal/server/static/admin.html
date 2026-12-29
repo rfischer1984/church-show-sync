@@ -27,7 +27,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 Noto
 h1, h2, h3, .logo, .brand, .drop strong { font-family: Spartan, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: clamp(32px, 3.6vw, 52px); line-height: 1.15; letter-spacing: -.03em; }
-h1:focus { outline: none; }
+h1:focus, h2:focus { outline: none; }
 h2 { font-size: 22px; letter-spacing: -.02em; line-height: 1.25; }
 h3 { font-size: 16px; margin: 22px 0 8px; }
 a { color: var(--accent2); font-weight: 600; text-decoration: none; }
@@ -99,6 +99,12 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .card, .latest-card { background: var(--card); border: 1px solid var(--line-strong); border-radius: 14px; padding: 22px; min-width: 0; }
 .card > h2 { margin-bottom: 12px; }
 .card > h2 + .muted { margin-top: -6px; }
+
+/* A warning that something needs attention */
+.warning { border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--err) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
+.warning .row { color: var(--err); }
+.warning p + p { margin-top: 4px; }
+.card > .warning { margin: 10px 0; }
 
 /* Dashboard banner */
 .banner { position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 14px; padding: 34px 40px 30px; font-size: 20px; line-height: 1.4; }
@@ -249,6 +255,8 @@ progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accen
 button.link { padding: 2px 0; border: 0; background: none; color: var(--accent2); font-size: 14px; text-decoration: underline; white-space: normal; text-align: left; }
 button.link:hover:not(:disabled) { background: none; color: var(--accent-hover); }
 #backup-list td:last-child { text-align: right; }
+#troubled-files td { white-space: normal; }
+#troubled-files .who { overflow-wrap: anywhere; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; background: var(--field); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 
 /* Sync Activity */
@@ -441,6 +449,37 @@ dialog p { margin: 6px 0; }
     <a class="service-flag" id="service-flag" href="#service-mode" hidden><svg data-icon="lock"></svg><b>Service Mode is on</b><span id="service-flag-until"></span></a>
     <section class="page" id="page-dashboard" aria-labelledby="dashboard-title" hidden>
       <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
+      <div class="warning" id="backup-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
+        <p id="backup-flag-text"></p>
+        <p id="backup-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="files-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
+        <div id="files-flag-text"></div>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="copy-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+        <p id="copy-flag-text"></p>
+        <p id="copy-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+        <p id="space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="copy-space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+        <p id="copy-space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="email-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+        <p><a href="#settings/email">Open Email</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
 <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#203460"/><stop offset=".55" stop-color="#a3bcff"/><stop offset="1" stop-color="#445888"/></linearGradient>
@@ -789,8 +828,21 @@ dialog p { margin: 6px 0; }
         <div class="msg" id="storage-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="backups-title">
-        <h2 id="backups-title">Backups</h2>
-        <p class="muted">The server backs up its database and files every night and keeps the newest few.</p>
+        <h2 id="backups-title" tabindex="-1">Backups</h2>
+        <p class="muted">The server backs up its database and files every night and keeps the newest few. Once a week it rereads every backed-up file and replaces damaged ones.</p>
+        <div class="warning" id="backup-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
+          <p id="backup-warning-since"></p>
+          <p id="backup-warning-reason"></p>
+        </div>
+        <div class="warning" id="files-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
+          <div id="files-warning-text"></div>
+        </div>
+        <div class="warning" id="space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+          <p id="space-warning-text"></p>
+        </div>
         <dl class="facts" id="backup-facts"></dl>
         <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
           <div class="setting">
@@ -805,8 +857,76 @@ dialog p { margin: 6px 0; }
           <div><button type="button" id="backup-now"><svg data-icon="archive"></svg><span id="backup-now-label">Back Up Now</span></button></div>
           <div id="backup-list"></div>
         </fieldset>
+        <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <h3 id="copy-title">Second Copy</h3>
+        <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
+        <div class="warning" id="copy-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+          <p id="copy-warning-since"></p>
+          <p id="copy-warning-reason"></p>
+        </div>
+        <div class="warning" id="copy-space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+          <p id="copy-space-warning-text"></p>
+        </div>
+        <div class="warning" id="copy-same-disk" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>This folder is on the same disk as the live data</b></p>
+          <p>If that disk dies, both are lost. A folder on another disk is safer.</p>
+        </div>
+        <dl class="facts" id="copy-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="copy-fields" aria-labelledby="copy-title">
+          <div class="setting">
+            <label for="copy-folder">Folder on the server</label>
+            <input id="copy-folder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="copy-folder-help copy-source">
+            <small class="help" id="copy-folder-help">Type its full path. The folder must be there already. With Docker, use the path inside the container.</small>
+            <div class="source" id="copy-source"></div>
+          </div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="copy-save" disabled>Use This Folder</button>
+            <button type="button" id="copy-off" disabled>Turn Off</button>
+          </div>
+        </fieldset>
+        <div class="msg" id="copy-msg" role="status"></div>
+      </article>
+      <article class="card" aria-labelledby="email-title">
+        <h2 id="email-title" tabindex="-1">Email</h2>
+        <p class="muted">The server emails every admin when backups fail twice in a row, when they work again, when files are lost and when a backup disk is low on space. It uses your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <div class="warning" id="email-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+          <p id="email-warning-since"></p>
+          <p id="email-warning-reason"></p>
+        </div>
+        <fieldset class="team-fields setting-fields" id="email-fields" aria-labelledby="email-title">
+          <div class="narrow">
+            <label for="email-host">Mail server</label>
+            <input id="email-host" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="253" placeholder="smtp.example.org">
+            <label for="email-port">Port</label>
+            <input id="email-port" type="number" inputmode="numeric" min="1" max="65535" step="1">
+            <label for="email-security">Security</label>
+            <select id="email-security" aria-describedby="email-security-help">
+              <option value="tls">TLS</option>
+              <option value="starttls">STARTTLS</option>
+              <option value="none">None (only for a mail server on the same computer)</option>
+            </select>
+            <small class="help" id="email-security-help">Port 465 usually needs TLS, and port 587 STARTTLS.</small>
+            <label for="email-user">User name</label>
+            <input id="email-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" aria-describedby="email-user-help">
+            <small class="help" id="email-user-help">Leave this empty if the mail server needs no sign-in.</small>
+            <label for="email-password">Password</label>
+            <input id="email-password" type="password" autocomplete="new-password" aria-describedby="email-password-help">
+            <small class="help" id="email-password-help"></small>
+            <label for="email-from">From address</label>
+            <input id="email-from" type="email" autocomplete="off" maxlength="320" placeholder="sync@example.org">
+          </div>
+          <div class="setting"><div class="source" id="email-source"></div></div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="email-save" disabled>Save</button>
+            <button type="button" id="email-test" disabled><span id="email-test-label">Send Test Email</span></button>
+          </div>
+        </fieldset>
+        <div class="msg" id="email-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="service-timing-title">
         <h2 id="service-timing-title">Service Mode timing</h2>
@@ -1187,10 +1307,18 @@ async function send(method, path, body) {
     }
     return res;
 }
+/** A failed answer: the server's words for it and the HTTP status. */
+class ApiError extends Error {
+    status;
+    constructor(message, status) {
+        super(message);
+        this.status = status;
+    }
+}
 /** The server's `{"error"}` text for a failed answer. */
 function failure(res, data) {
     const error = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : '';
-    return new Error(error || 'The server answered ' + res.status + '.');
+    return new ApiError(error || 'The server answered ' + res.status + '.', res.status);
 }
 async function api(method, path, body, readResult = true) {
     const res = await send(method, path, body);
@@ -1585,6 +1713,81 @@ function upload(file, bar, msg) {
     xhr.send(file);
 }
 
+// ---- web/admin/backup-status.ts
+// Whether backups are working, in words: the Dashboard's warning and the Backups card use it.
+/** When the last good backup was made, in words. */
+function lastGood(status, hasFiles) {
+    if (status.last_good)
+        return when(status.last_good);
+    return hasFiles ? 'Not known yet' : 'None yet';
+}
+/** Since when and how often backups failed, or nothing when they work. */
+function failingWords(status) {
+    const failure = status.failure;
+    if (!failure)
+        return '';
+    return 'Since ' + when(failure.since) + ', ' + count(failure.tries, 'try has', 'tries have') + ' failed. The server tries again every hour.';
+}
+/** Why the newest try failed, as a sentence. */
+function failureReason(status) {
+    return status.failure ? 'Reason: ' + status.failure.reason : '';
+}
+/** What the checks found wrong with the files and backups, one sentence or two for each. */
+function fileTroubles(info) {
+    const { lost: noCopy, backup_only: backupOnly } = info.status.main;
+    const lost = noCopy.filter(file => !file.searching && !file.unchecked);
+    const searching = noCopy.filter(file => file.searching).length;
+    const unchecked = noCopy.filter(file => file.unchecked).length;
+    const damagedCopies = Object.values(info.status.second_copy.checked ?? {}).filter(check => check === 'damaged').length;
+    const damaged = info.files.filter(file => file.check === 'damaged').length;
+    const out = [];
+    if (lost.length)
+        out.push(count(lost.length, 'uploaded file is', 'uploaded files are') + ' lost: gone or damaged on the server, with no good copy in any backup folder.');
+    if (unchecked)
+        out.push(count(unchecked, 'uploaded file', 'uploaded files') + ' may be lost: gone or damaged on the server, with no good copy in the backup folder. The Second Copy couldn\'t be checked. Connect its drive, and the server looks there by itself.');
+    if (searching)
+        out.push(count(searching, 'uploaded file has', 'uploaded files have') + ' no good copy on the server or in the backup folder. The server is looking in the Second Copy.');
+    if (backupOnly.length)
+        out.push(count(backupOnly.length, 'uploaded file is', 'uploaded files are') + ' gone or damaged on the server, but the backup folder has a good copy.');
+    if (damaged)
+        out.push(count(damaged, 'backup is', 'backups are') + ' damaged. Restore from a different one.');
+    if (damagedCopies)
+        out.push(count(damagedCopies, 'backup in the Second Copy is', 'backups in the Second Copy are') + ' damaged. Restore from a different one.');
+    return out;
+}
+
+// ---- web/admin/disk-space.ts
+// The warning that a disk is too full for the next backup: on the Dashboard and in the Backups card.
+function spaceWords(place, low) {
+    const disk = place === 'main' ? 'The backup folder\'s disk' : 'The Second Copy\'s disk';
+    const next = low.shared ? 'the next backup and its Second Copy need' : place === 'main' ? 'the next backup needs' : 'the next copy needs';
+    return disk + ' has ' + bytes(low.free) + ' free, and ' + next + ' about ' + bytes(low.needed) + '. Make room on it before the next backup. Low since ' + when(low.since) + '.';
+}
+/** Shows or hides one warning; its text goes in the paragraph named `box` + "-text". */
+function show(box, text) {
+    $(box).hidden = !text;
+    $(box + '-text').textContent = text;
+}
+const wordsFor = (info, place) => {
+    const low = info.low_space[place];
+    // On one shared disk, the backup folder's warning covers both.
+    if (place === 'second_copy' && low?.shared && info.low_space.main)
+        return '';
+    return low ? spaceWords(place, low) : '';
+};
+function showSpaceOnDashboard(info) {
+    show('space-flag', wordsFor(info, 'main'));
+    show('copy-space-flag', wordsFor(info, 'second_copy'));
+}
+function showSpaceInSettings(info) {
+    show('space-warning', wordsFor(info, 'main'));
+    show('copy-space-warning', wordsFor(info, 'second_copy'));
+}
+function resetSpace() {
+    for (const box of ['space-flag', 'copy-space-flag', 'space-warning', 'copy-space-warning'])
+        show(box, '');
+}
+
 // ---- web/admin/dashboard.ts
 // The Dashboard: the server's status and counts from its own data.
 const dashSay = messenger($('dash-msg'));
@@ -1629,6 +1832,29 @@ async function loadCounts(current) {
     stat('online', String(online), 'of ' + count(devices.devices.length, 'signed-in computer', 'signed-in computers'));
     stat('teams', String(teams.teams.length), '');
 }
+/** Shows a warning only while backups or the Second Copy are failing, files are lost or damaged, or a disk is too full for the next backup. */
+async function loadBackupWarning(current) {
+    const info = await api('GET', '/v1/admin/backups');
+    if (!current())
+        return;
+    const status = info.status.main;
+    $('backup-flag').hidden = !status.failure;
+    $('backup-flag-text').textContent = failingWords(status) + ' Last good backup: ' + lastGood(status, info.files.length > 0) + '.';
+    $('backup-flag-reason').textContent = failureReason(status);
+    const troubles = fileTroubles(info);
+    $('files-flag').hidden = !troubles.length;
+    $('files-flag-text').replaceChildren(...troubles.map(text => h('p', { text })));
+    const copy = info.status.second_copy;
+    $('copy-flag').hidden = !copy.failure;
+    $('copy-flag-text').textContent = failingWords(copy) + ' Last good Second Copy: ' + lastGood(copy, false) + '.';
+    $('copy-flag-reason').textContent = failureReason(copy);
+    showSpaceOnDashboard(info);
+}
+async function loadEmailWarning(current) {
+    const info = await api('GET', '/v1/admin/email');
+    if (current())
+        $('email-flag').hidden = !info.failure;
+}
 onReleases(list => {
     const apps = new Set(list.map(r => r.app)).size;
     stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -1636,11 +1862,18 @@ onReleases(list => {
 function showDashboard() {
     void loadHealth();
     void load(dashSay, loadCounts);
+    void load(dashSay, loadBackupWarning);
+    void load(dashSay, loadEmailWarning);
     void loadReleases();
 }
 function resetDashboard() {
     for (const name of ['accounts', 'online', 'teams', 'updates'])
         stat(name, '…');
+    $('backup-flag').hidden = true;
+    $('files-flag').hidden = true;
+    $('copy-flag').hidden = true;
+    $('email-flag').hidden = true;
+    resetSpace();
     dashSay('');
 }
 
@@ -2595,12 +2828,235 @@ $('activity-export').addEventListener('click', () => {
     });
 });
 
+// ---- web/admin/email.ts
+// Settings, Email: the church's mail server, so the server can email its admins, and Send
+// Test Email.
+const emailUrl = '/v1/admin/email';
+const emailBox = $('email-msg');
+const emailSay = messenger(emailBox);
+const emailRequests = newest();
+const mailHostInput = $('email-host');
+const mailPortInput = $('email-port');
+const mailSecurity = $('email-security');
+const mailUserInput = $('email-user');
+const mailPasswordInput = $('email-password');
+const mailFromInput = $('email-from');
+const emailControls = [mailHostInput, mailPortInput, mailSecurity, mailUserInput, mailPasswordInput, mailFromInput];
+/** The settings the page last loaded, to tell what the admin changed. */
+let loadedEmail = null;
+function emailChanged() {
+    const was = loadedEmail;
+    return was !== null && (mailHostInput.value.trim() !== was.host || mailPortInput.value !== String(was.port)
+        || mailSecurity.value !== was.security || mailUserInput.value.trim() !== was.user
+        || mailPasswordInput.value !== '' || mailFromInput.value.trim() !== was.from);
+}
+/** Save works once something changed; the test uses the saved settings, so only while nothing did. */
+function updateEmailButtons() {
+    const changed = emailChanged();
+    $('email-save').disabled = !changed;
+    $('email-test').disabled = changed || !loadedEmail?.host;
+}
+/** The warning stays until an email can be sent. */
+function showEmailTrouble(info) {
+    const failure = info?.failure;
+    $('email-warning').hidden = !failure;
+    $('email-warning-since').textContent = failure ? 'Since ' + when(failure.since) + '. The newest email that failed was to ' + failure.to + '.' : '';
+    $('email-warning-reason').textContent = failure ? 'Reason: ' + failure.reason : '';
+}
+function fillEmail(info) {
+    loadedEmail = info;
+    showEmailTrouble(info);
+    mailHostInput.value = info.host;
+    mailPortInput.value = String(info.port);
+    mailSecurity.value = info.security;
+    mailUserInput.value = info.user;
+    mailPasswordInput.value = '';
+    mailFromInput.value = info.from;
+    $('email-password-help').textContent = info.password_saved
+        ? 'Saved. Leave this empty to keep it. Type it again if you change the mail server, port or user name.'
+        : info.user ? 'The password isn\'t saved for this mail server. Type it again.' : 'It\'s never shown again and isn\'t in backups.';
+    $('email-source').replaceChildren(info.updated
+        ? h('small', { text: 'Set here' + (info.updated_by ? ' by ' + info.updated_by : '') + ', ' + when(info.updated) + '.' })
+        : h('small', { text: 'Email isn\'t set up. Everything else works without it.' }));
+    updateEmailButtons();
+}
+/** Loads the card. Changes the admin hasn't saved stay. */
+function showEmail() {
+    emailSay('');
+    const still = emailRequests.next();
+    void load(emailSay, async (current) => {
+        const info = await api('GET', emailUrl);
+        if (!current() || !still())
+            return;
+        if (emailChanged())
+            showEmailTrouble(info);
+        else
+            fillEmail(info);
+    });
+}
+function resetEmail() {
+    emailRequests.drop();
+    loadedEmail = null;
+    showEmailTrouble(null);
+    emailSay('');
+    for (const control of emailControls)
+        control.value = '';
+    $('email-password-help').textContent = '';
+    $('email-source').replaceChildren();
+    updateEmailButtons();
+}
+for (const control of emailControls)
+    control.addEventListener('input', updateEmailButtons);
+$('email-save').addEventListener('click', () => {
+    void adminAction('email-fields', emailSay, async (current) => {
+        const host = mailHostInput.value.trim();
+        const port = Number(mailPortInput.value);
+        if (host && (mailPortInput.value.trim() === '' || !Number.isInteger(port))) {
+            mailPortInput.focus();
+            throw new Error('Type a whole number in Port.');
+        }
+        const info = await api('PUT', emailUrl, {
+            host, port: Number.isInteger(port) ? port : 0, security: mailSecurity.value, user: mailUserInput.value.trim(),
+            password: mailPasswordInput.value || undefined, from: mailFromInput.value.trim(),
+        });
+        if (!current())
+            return;
+        emailRequests.drop();
+        fillEmail(info);
+        sayOk(emailBox, info.host ? 'Saved. Send a test email to check that it works.' : 'Email is off.');
+    });
+});
+$('email-test').addEventListener('click', () => {
+    void adminAction('email-fields', emailSay, async (current) => {
+        const label = $('email-test-label');
+        label.textContent = 'Sending…';
+        try {
+            const sent = await api('POST', emailUrl + '/test');
+            if (current())
+                sayOk(emailBox, 'Sent to ' + sent.sent_to + '. If it doesn\'t arrive in a few minutes, check the junk folder.');
+        }
+        finally {
+            label.textContent = 'Send Test Email';
+            const info = await api('GET', emailUrl).catch(() => null);
+            if (info && current())
+                showEmailTrouble(info);
+        }
+    });
+});
+
+// ---- web/admin/second-copy.ts
+// Settings, Backups: the Second Copy, the same backups in another folder an admin chose.
+const copyUrl = '/v1/admin/second-copy';
+const copyBox = $('copy-msg');
+const copySay = messenger(copyBox);
+const copyInput = $('copy-folder');
+const copyRequests = newest();
+const COPY_CHECK_MS = 3000;
+let loadedFolder = '';
+let copyTimer = 0;
+function updateCopyButtons() {
+    // A folder that stopped working can be chosen again, such as for a new drive.
+    $('copy-save').disabled = copyInput.value.trim() === '';
+    $('copy-off').disabled = loadedFolder === '';
+}
+/** Shows the Second Copy. A folder the admin is typing stays, unless `saved`. */
+function showSecondCopy(info, saved = false) {
+    const copy = info.second_copy;
+    const status = info.status.second_copy;
+    const typing = !saved && copyInput.value.trim() !== loadedFolder;
+    loadedFolder = copy.folder;
+    if (!typing)
+        copyInput.value = copy.folder;
+    const state = copy.running ? 'Copying…'
+        : status.failure ? h('span', { className: 'red', text: 'Failing' })
+            : status.last_good ? h('span', { className: 'green', text: 'Working' }) : 'No copy made yet';
+    $('copy-facts').replaceChildren(...copy.folder
+        ? [fact('Second Copy', state), fact('Last good Second Copy', lastGood(status, false)),
+            fact('Last weekly check', copy.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'), fact('Second Copy folder', copy.folder)]
+        : [fact('Second Copy', 'Off')]);
+    $('copy-warning').hidden = !status.failure;
+    $('copy-warning-since').textContent = failingWords(status);
+    $('copy-warning-reason').textContent = failureReason(status);
+    // While it fails, the disk it was seen on may be the one the drive is missing from.
+    $('copy-same-disk').hidden = !copy.same_disk || !!status.failure;
+    const source = $('copy-source');
+    if (copy.source === 'saved') {
+        source.replaceChildren(h('small', { text: 'Set here' + (copy.updated_by ? ' by ' + copy.updated_by : '') + (copy.updated ? ', ' + when(copy.updated) : '') + '. ' }));
+        if (copy.setup) {
+            const back = actionButton('Use setup file value (' + copy.setup + ')', () => saveSecondCopy({ clear: true }));
+            back.classList.add('link');
+            source.append(back);
+        }
+    }
+    else {
+        source.replaceChildren(h('small', { text: copy.source === 'env' ? 'From the server\'s setup file (SYNC_BACKUP_COPY_DIR).' : 'Default.' }));
+    }
+    showSpaceInSettings(info);
+    updateCopyButtons();
+    window.clearTimeout(copyTimer);
+    copyTimer = copy.running ? window.setTimeout(checkSecondCopy, COPY_CHECK_MS) : 0;
+}
+/** Looks again while a copy runs and the Settings page is open. */
+function checkSecondCopy() {
+    copyTimer = 0;
+    if ($('page-settings').hidden)
+        return;
+    const still = copyRequests.next();
+    void load(copySay, async (current) => {
+        const info = await api('GET', '/v1/admin/backups');
+        if (current() && still())
+            showSecondCopy(info);
+    });
+}
+function resetSecondCopy() {
+    copyRequests.drop();
+    window.clearTimeout(copyTimer);
+    copyTimer = 0;
+    loadedFolder = '';
+    copyInput.value = '';
+    copySay('');
+    $('copy-facts').replaceChildren();
+    $('copy-source').replaceChildren();
+    $('copy-warning').hidden = true;
+    $('copy-same-disk').hidden = true;
+    updateCopyButtons();
+}
+async function sendSecondCopy(body) {
+    const info = await api('PUT', copyUrl, body);
+    copyRequests.drop();
+    showSecondCopy(info, true);
+    sayOk(copyBox, info.second_copy.folder ? 'Saved. Backups are copied there now, and after each backup.' : 'The Second Copy is off. The files already copied are still in the folder.');
+}
+function saveSecondCopy(body) {
+    void adminAction('copy-fields', copySay, async (current) => {
+        try {
+            await sendSecondCopy(body);
+        }
+        catch (e) {
+            if (!(e instanceof ApiError) || e.status !== 409 || !current())
+                throw e;
+            openDialog({
+                title: 'Use this folder?',
+                body: [h('p', { text: e.message })],
+                submit: 'Use This Folder',
+                danger: true,
+                run: () => sendSecondCopy({ ...body, confirm: true }),
+            });
+        }
+    });
+}
+copyInput.addEventListener('input', updateCopyButtons);
+$('copy-save').addEventListener('click', () => saveSecondCopy({ folder: copyInput.value.trim() }));
+$('copy-off').addEventListener('click', () => saveSecondCopy({ folder: '' }));
+
 // ---- web/admin/settings.ts
 // Settings: who is signed in, signing out, changing the admin's own password, and the server's
-// settings (storage limits, backups, Service Mode timing, cleanup times), one card each.
+// settings (storage limits, backups, Service Mode timing, cleanup times), one card each. The
+// Email card is in email.ts.
 const passwordMsg = $('password-msg');
 const passwordSay = messenger(passwordMsg);
 const settingsUrl = '/v1/admin/settings';
+const backupsUrl = '/v1/admin/backups';
 const settingsRequests = newest();
 function card(name, fields) {
     const box = $(name + '-msg');
@@ -2686,8 +3142,17 @@ function showStorage(page) {
     $('storage-use').replaceChildren(fact('Used by all accounts', bytes(used)), fact('Most used by one account', bytes(largest)), fact('Accounts', String(accounts)));
 }
 function showBackups(info) {
-    const newestFile = info.files[0];
-    $('backup-facts').replaceChildren(fact('Backup folder', info.folder), fact('Newest backup', newestFile ? when(newestFile.created) : 'None yet'));
+    const status = info.status.main;
+    const working = status.last_good ? h('span', { className: 'green', text: 'Working' }) : 'No backup made yet';
+    $('backup-facts').replaceChildren(fact('Status', status.failure ? h('span', { className: 'red', text: 'Failing' }) : working), fact('Last good backup', lastGood(status, info.files.length > 0)), fact('Last weekly check', info.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'), fact('Backup folder', info.folder));
+    $('backup-warning').hidden = !status.failure;
+    $('backup-warning-since').textContent = failingWords(status);
+    $('backup-warning-reason').textContent = failureReason(status);
+    const troubles = fileTroubles(info);
+    $('files-warning').hidden = !troubles.length;
+    $('files-warning-text').replaceChildren(...troubles.map(text => h('p', { text })));
+    $('troubled-files').replaceChildren(...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost.filter(file => !file.unchecked)), ...troubledFiles('Files that may be lost', 'The Second Copy couldn\'t be checked, and it may still have good copies. Connect its drive. The server looks there every hour, and a file it finds goes off this list by itself.', status.lost.filter(file => file.unchecked)), ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts these files back, also in place of damaged ones. It also puts every library back to how it was when that backup was made.', status.backup_only));
+    showSecondCopy(info);
     $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
     $('backup-list').replaceChildren(info.files.length
         ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -2696,11 +3161,32 @@ function showBackups(info) {
         ]))
         : h('p', { className: 'empty', text: 'No backups yet. The first one is made when the server starts, or press Back Up Now.' }));
 }
-/** A backup's name, with a Manual marker on Back Up Now's (they're kept apart from the nightly ones). */
+/** At most this many files are listed; a dead disk can lose thousands. */
+const FILES_SHOWN = 100;
+/** A heading, what to do and the files, or nothing when there are none. */
+function troubledFiles(title, help, files) {
+    if (!files.length)
+        return [];
+    const more = files.length - FILES_SHOWN;
+    return [
+        h('h3', { text: title }),
+        h('p', { className: 'muted', text: help }),
+        table(['File', 'Used in', 'Size', 'On the server'], files.slice(0, FILES_SHOWN).map(file => [
+            h('span', { className: 'backup-name' }, file.name || 'No name to show', h('div', { className: 'who', text: file.hash })),
+            file.where || 'Not known', bytes(file.size), (file.damaged ? 'Damaged' : 'Missing') + (file.searching ? ', looking in the Second Copy' : ''),
+        ])),
+        more > 0 && h('p', { className: 'muted', text: 'And ' + count(more, 'more file', 'more files') + '.' }),
+    ].filter(node => node !== false);
+}
+/** A backup's name, with markers: Manual on Back Up Now's (they're kept apart from the nightly ones), and how its check went unless it's good. */
 function backupName(file) {
     const name = h('span', { className: 'backup-name' }, file.name);
     if (file.manual)
         name.append(' ', h('span', { className: 'pill plain', text: 'Manual' }));
+    if (file.check === 'damaged')
+        name.append(' ', h('span', { className: 'pill red', text: 'Damaged' }));
+    if (file.check === 'not_checked')
+        name.append(' ', h('span', { className: 'pill plain', text: 'Not Checked' }));
     return name;
 }
 /**
@@ -2718,7 +3204,8 @@ function showSettingsPage(page, touched) {
     showStorage(page);
     showBackups(page.backups);
 }
-function showSettings() {
+/** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
+function showSettings(path) {
     const user = me();
     $('settings-name').textContent = user?.name ?? '';
     $('settings-email').textContent = user?.email ?? '';
@@ -2726,11 +3213,17 @@ function showSettings() {
     passwordSay('');
     for (const c of settingCards)
         c.say('');
+    showEmail();
     const still = settingsRequests.next();
     void load(storageCard.say, async (current) => {
         const page = await api('GET', settingsUrl);
-        if (current() && still())
-            showSettingsPage(page);
+        if (!current() || !still())
+            return;
+        showSettingsPage(page);
+        if (path[0] === 'backups')
+            $('backups-title').focus();
+        if (path[0] === 'email')
+            $('email-title').focus();
     });
 }
 function resetSettings() {
@@ -2746,9 +3239,14 @@ function resetSettings() {
         }
         $(c.save).disabled = true;
     }
+    resetEmail();
+    resetSecondCopy();
     $('storage-use').replaceChildren();
     $('backup-facts').replaceChildren();
     $('backup-list').replaceChildren();
+    $('backup-warning').hidden = true;
+    $('files-warning').hidden = true;
+    $('troubled-files').replaceChildren();
 }
 /** Saves the card's changed settings. */
 function saveCard(c) {
@@ -2807,7 +3305,12 @@ $('backup-now').addEventListener('click', () => {
         const label = $('backup-now-label');
         label.textContent = 'Backing up…';
         try {
-            const made = await api('POST', '/v1/admin/backups');
+            const made = await api('POST', backupsUrl).catch(async (e) => {
+                const info = await api('GET', backupsUrl).catch(() => null);
+                if (info && current())
+                    showBackups(info);
+                throw e;
+            });
             if (!current())
                 return;
             showBackups(made.backups);
@@ -2828,7 +3331,7 @@ function confirmDownload(name, size) {
         ],
         submit: 'Download',
         run: async () => {
-            await downloadFile('/v1/admin/backups/' + encodeURIComponent(name), name);
+            await downloadFile(backupsUrl + '/' + encodeURIComponent(name), name);
             sayOk(backupCard.box, 'Downloaded ' + name + '.');
         },
     });

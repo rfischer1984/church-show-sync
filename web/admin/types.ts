@@ -277,6 +277,39 @@ export interface BackupFile {
   created: number;
   /** Made with Back Up Now (kept apart from the nightly backups). */
   manual: boolean;
+  /** Not checked: made by an older version, or a file it needs isn't repaired yet. */
+  check: 'good' | 'damaged' | 'not_checked';
+}
+
+/** An uploaded file with no good copy in the server's live data. */
+export interface TroubledFile {
+  hash: string;
+  size: number;
+  /** Empty when the server doesn't know a name or it's private. */
+  name: string;
+  where: string;
+  /** The live copy is there but damaged, rather than gone. */
+  damaged: boolean;
+  /** The Second Copy hasn't been looked in yet, so it may not be lost. */
+  searching: boolean;
+  /** The Second Copy couldn't be looked in, so it may still have the file. */
+  unchecked: boolean;
+}
+
+/** How backups to one place are going. */
+export interface BackupStatus {
+  /** When the newest complete backup was made. */
+  last_good: number | null;
+  /** Set while the newest try failed. */
+  failure: { since: number; tries: number; reason: string } | null;
+  /** When every backed-up file was last reread. */
+  last_check: number | null;
+  /** No good copy found, unless a file says it's searching or unchecked. */
+  lost: TroubledFile[];
+  /** A good copy only in the backup folder. */
+  backup_only: TroubledFile[];
+  /** How each backup there came out of its newest check, by file name. */
+  checked: Record<string, string> | null;
 }
 
 export interface BackupsInfo {
@@ -284,12 +317,59 @@ export interface BackupsInfo {
   /** Newest first. */
   files: BackupFile[];
   running: boolean;
+  /** The weekly check is rereading the files now. */
+  checking: boolean;
+  /** By place; main is the backup folder. */
+  status: { main: BackupStatus; second_copy: BackupStatus };
+  second_copy: SecondCopy;
+  /** The places whose disk is too full for the next backup. */
+  low_space: { main: SpaceWarning | null; second_copy: SpaceWarning | null };
+}
+
+/** A disk with less free than the next backup needs, in bytes. */
+export interface SpaceWarning {
+  since: number;
+  needed: number;
+  free: number;
+  /** The backup folder and the Second Copy are both on it, and `needed` is for the two together. */
+  shared: boolean;
+}
+
+/** The Second Copy's folder, empty when it's off. */
+export interface SecondCopy {
+  folder: string;
+  source: 'saved' | 'env' | 'default';
+  /** The folder in the server's setup file, or empty. */
+  setup: string;
+  /** The folder was last seen on the same disk as the live data. */
+  same_disk: boolean;
+  running: boolean;
+  /** The weekly check is rereading the files there now. */
+  checking: boolean;
+  updated?: number;
+  updated_by?: string;
 }
 
 export interface SettingsPage {
   settings: Record<SettingKey, SettingInfo>;
   storage: { used: number; largest: number; accounts: number };
   backups: BackupsInfo;
+}
+
+/** The email settings. The password is never sent to the page. */
+export interface EmailInfo {
+  /** Empty when email isn't set up. */
+  host: string;
+  port: number;
+  security: 'tls' | 'starttls' | 'none';
+  /** Empty for a mail server that needs no sign-in. */
+  user: string;
+  from: string;
+  password_saved: boolean;
+  updated?: number;
+  updated_by?: string;
+  /** Set while the newest email couldn't be sent. */
+  failure: { since: number; to: string; reason: string } | null;
 }
 
 export interface BackupMade {

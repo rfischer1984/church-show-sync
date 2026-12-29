@@ -16,7 +16,7 @@ import (
 )
 
 // VersionString is the server's version.
-const VersionString = "0.23.0a"
+const VersionString = "0.24.0a"
 
 // Config is the settings, from environment variables (see README.md).
 type Config struct {
@@ -34,6 +34,8 @@ type Config struct {
 	Quota      *uint64
 	BackupDir  string
 	BackupKeep int
+	// BackupCopyDir is the Second Copy's folder. Empty: none.
+	BackupCopyDir string
 	// Public keys a release must be signed with (base64). Empty: not checked here (apps still
 	// check).
 	ReleaseKeys []string
@@ -105,6 +107,7 @@ func ConfigFromEnv() (*Config, error) {
 	if s, ok := v("SYNC_BACKUP_DIR"); ok {
 		c.BackupDir = s
 	}
+	c.BackupCopyDir, _ = v("SYNC_BACKUP_COPY_DIR")
 	keep, err := num("SYNC_BACKUP_KEEP", 7)
 	if err != nil {
 		return nil, err
@@ -269,6 +272,22 @@ type App struct {
 	settings settingsCache
 	// backingUp is true while a backup runs (runBackup), nightly or Back Up Now.
 	backingUp atomic.Bool
+	// mainFolder is held by whatever writes to the main backup folder: a whole backup, or one
+	// step of the weekly check (backup_check.go). Never while reading a Second Copy.
+	mainFolder sync.Mutex
+	// checking is true while the weekly check rereads the backed-up files.
+	checking atomic.Bool
+	// backupStatus is whether backups are working (backup_status.go).
+	backupStatus backupStatuses
+	// checkFailed is when a weekly check last ended with an error (only weeklyOnce touches it,
+	// while checking is set).
+	checkFailed time.Time
+	// secondCopy is copying backups to another folder (second_copy.go).
+	secondCopy *secondCopy
+	// space is whether the backup disks have room for the next backup (disk_space.go).
+	space diskSpace
+	// emails tells the admins about backups (backup_emails.go).
+	emails *emailer
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).
 	housekept time.Time
 }
@@ -320,7 +339,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

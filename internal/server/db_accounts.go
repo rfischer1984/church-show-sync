@@ -18,7 +18,9 @@ func scanUser(r scanner, extra ...any) (User, error) {
 // accountsCreateUser adds a user and their personal space. email must already be normalized.
 func accountsCreateUser(c *Conn, email, name, passwordHash string, admin bool) (User, error) {
 	var u User
-	err := c.Tx(false, func() error {
+	// Immediate: it reads first, and SQLite doesn't wait for another process when a read turns
+	// into a write.
+	err := c.Tx(true, func() error {
 		var exists bool
 		if err := c.QueryRow("SELECT EXISTS(SELECT 1 FROM users WHERE email = ?1)", email).Scan(&exists); err != nil {
 			return err

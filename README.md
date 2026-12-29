@@ -13,7 +13,8 @@ This is alpha software. Keep backups, and test an update on a weekday.
 - Shares media folders between people.
 - Makes a new service each week from a team template.
 - Has an admin page at `/admin` for users, teams, computers, shows, backups and storage limits.
-- Backs up its database and files every night.
+- Backs up its database and files every night, checks each backup, and can keep a Second Copy on another drive.
+- Emails the admins if backups fail, when you set up a mail server.
 
 ## Set it up with Docker
 
@@ -67,20 +68,61 @@ Do the same on each computer.
 
 ## Back up and restore
 
-The server makes a backup every night and keeps the newest seven. They're stored next to the live data, so copy them to another computer too:
+The server makes a backup every night and keeps the newest seven. If it makes extra ones on the same day, those are removed first. It lists a backup only when the database and every uploaded file are copied and checked. A failed one is tried again every hour, and the admin page shows why it failed. Once a week the server rereads every backed-up file to find damage.
 
-```sh
-docker compose cp sync:/data/backups ./backups
-```
+Backups are stored next to the live data, so keep a Second Copy on another disk too.
 
 A backup holds everyone's library and password hashes. Store it somewhere private.
 
-To restore one, use its file name and then restart:
+### Keep a Second Copy on another drive
+
+1. Connect a USB or network drive to the server, and make a folder on it, such as `/mnt/usb/church-show`.
+
+2. Let the server write to the folder. In Docker it runs as user 10001:
+
+   ```sh
+   sudo chown 10001 /mnt/usb/church-show
+   ```
+
+   Some drives, such as ones formatted as exFAT, don't support `chown`. Mount those with the option `uid=10001`.
+
+3. In `compose.yaml`, add the folder under the `volumes` of `sync`:
+
+   ```yaml
+       volumes:
+         - sync_data:/data
+         - /mnt/usb/church-show:/second-copy
+   ```
+
+4. Run `docker compose up -d`.
+
+5. On the admin page, open Settings. Under Second Copy, type `/second-copy` and choose **Use This Folder**.
+
+The server puts a small marker file in the folder. If the drive isn't connected, the marker isn't there, so the server writes nothing and shows a warning. After you connect the drive again, run `docker compose restart sync`.
+
+### Get an email when backups fail
+
+On the admin page, open Settings and fill in Email with your mail server's details. Then choose **Send Test Email**. Every admin gets an email when backups fail twice in a row, when they work again, when files are lost, and when a backup disk is low on space.
+
+Use a mail account made just for this, because the server has to store its password.
+
+- **Gmail:** turn on 2-Step Verification and use an app password. The mail server is `smtp.gmail.com`, port 587, with STARTTLS.
+- **Microsoft 365:** use a different mail service if you can. Microsoft [begins turning off password sign-in for sending mail](https://techcommunity.microsoft.com/blog/exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835) in early 2027, and this server can't use the newer kind of sign-in.
+
+### Restore a backup
+
+Use the backup's file name, and then restart:
 
 ```sh
 docker compose exec sync suite-sync restore /data/backups/sync-1797860000.sqlite
 docker compose restart sync
 ```
+
+To restore from the Second Copy, use its folder instead, such as `/second-copy/sync-1797860000.sqlite`. This also works on a new server.
+
+The command checks every file. It replaces missing and damaged files on the server with good copies from the backup, and lists any it couldn't restore.
+
+The mail password isn't in backups, so on a new server type it again under Email.
 
 ## Update
 
@@ -92,7 +134,7 @@ docker compose up -d --build
 
 ## Settings
 
-Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits on the admin page, and a value saved there wins.
+Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits and the Second Copy folder on the admin page, and a value saved there wins.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -103,6 +145,7 @@ Set these under `environment` in `compose.yaml`. An admin can also change the st
 | `SYNC_MAX_UPLOAD_MB` | `2048` | Largest file a person can upload |
 | `SYNC_QUOTA_MB` | `20480` | Storage for each account. `0` means no limit |
 | `SYNC_BACKUP_DIR` | `backups` in the data folder | Where nightly backups go |
+| `SYNC_BACKUP_COPY_DIR` | none | Folder for the Second Copy, on another disk |
 | `SYNC_BACKUP_KEEP` | `7` | How many nightly backups to keep |
 | `SYNC_RELEASE_KEYS` | none | Public keys allowed to sign app updates, separated by commas |
 

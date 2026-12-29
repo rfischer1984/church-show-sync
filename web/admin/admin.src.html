@@ -64,6 +64,37 @@
     <a class="service-flag" id="service-flag" href="#service-mode" hidden><svg data-icon="lock"></svg><b>Service Mode is on</b><span id="service-flag-until"></span></a>
     <section class="page" id="page-dashboard" aria-labelledby="dashboard-title" hidden>
       <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
+      <div class="warning" id="backup-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
+        <p id="backup-flag-text"></p>
+        <p id="backup-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="files-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
+        <div id="files-flag-text"></div>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="copy-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+        <p id="copy-flag-text"></p>
+        <p id="copy-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+        <p id="space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="copy-space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+        <p id="copy-space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="email-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+        <p><a href="#settings/email">Open Email</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -408,8 +439,21 @@
         <div class="msg" id="storage-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="backups-title">
-        <h2 id="backups-title">Backups</h2>
-        <p class="muted">The server backs up its database and files every night and keeps the newest few.</p>
+        <h2 id="backups-title" tabindex="-1">Backups</h2>
+        <p class="muted">The server backs up its database and files every night and keeps the newest few. Once a week it rereads every backed-up file and replaces damaged ones.</p>
+        <div class="warning" id="backup-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
+          <p id="backup-warning-since"></p>
+          <p id="backup-warning-reason"></p>
+        </div>
+        <div class="warning" id="files-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
+          <div id="files-warning-text"></div>
+        </div>
+        <div class="warning" id="space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+          <p id="space-warning-text"></p>
+        </div>
         <dl class="facts" id="backup-facts"></dl>
         <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
           <div class="setting">
@@ -424,8 +468,76 @@
           <div><button type="button" id="backup-now"><svg data-icon="archive"></svg><span id="backup-now-label">Back Up Now</span></button></div>
           <div id="backup-list"></div>
         </fieldset>
+        <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <h3 id="copy-title">Second Copy</h3>
+        <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
+        <div class="warning" id="copy-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+          <p id="copy-warning-since"></p>
+          <p id="copy-warning-reason"></p>
+        </div>
+        <div class="warning" id="copy-space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+          <p id="copy-space-warning-text"></p>
+        </div>
+        <div class="warning" id="copy-same-disk" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>This folder is on the same disk as the live data</b></p>
+          <p>If that disk dies, both are lost. A folder on another disk is safer.</p>
+        </div>
+        <dl class="facts" id="copy-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="copy-fields" aria-labelledby="copy-title">
+          <div class="setting">
+            <label for="copy-folder">Folder on the server</label>
+            <input id="copy-folder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="copy-folder-help copy-source">
+            <small class="help" id="copy-folder-help">Type its full path. The folder must be there already. With Docker, use the path inside the container.</small>
+            <div class="source" id="copy-source"></div>
+          </div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="copy-save" disabled>Use This Folder</button>
+            <button type="button" id="copy-off" disabled>Turn Off</button>
+          </div>
+        </fieldset>
+        <div class="msg" id="copy-msg" role="status"></div>
+      </article>
+      <article class="card" aria-labelledby="email-title">
+        <h2 id="email-title" tabindex="-1">Email</h2>
+        <p class="muted">The server emails every admin when backups fail twice in a row, when they work again, when files are lost and when a backup disk is low on space. It uses your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <div class="warning" id="email-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
+          <p id="email-warning-since"></p>
+          <p id="email-warning-reason"></p>
+        </div>
+        <fieldset class="team-fields setting-fields" id="email-fields" aria-labelledby="email-title">
+          <div class="narrow">
+            <label for="email-host">Mail server</label>
+            <input id="email-host" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="253" placeholder="smtp.example.org">
+            <label for="email-port">Port</label>
+            <input id="email-port" type="number" inputmode="numeric" min="1" max="65535" step="1">
+            <label for="email-security">Security</label>
+            <select id="email-security" aria-describedby="email-security-help">
+              <option value="tls">TLS</option>
+              <option value="starttls">STARTTLS</option>
+              <option value="none">None (only for a mail server on the same computer)</option>
+            </select>
+            <small class="help" id="email-security-help">Port 465 usually needs TLS, and port 587 STARTTLS.</small>
+            <label for="email-user">User name</label>
+            <input id="email-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" aria-describedby="email-user-help">
+            <small class="help" id="email-user-help">Leave this empty if the mail server needs no sign-in.</small>
+            <label for="email-password">Password</label>
+            <input id="email-password" type="password" autocomplete="new-password" aria-describedby="email-password-help">
+            <small class="help" id="email-password-help"></small>
+            <label for="email-from">From address</label>
+            <input id="email-from" type="email" autocomplete="off" maxlength="320" placeholder="sync@example.org">
+          </div>
+          <div class="setting"><div class="source" id="email-source"></div></div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="email-save" disabled>Save</button>
+            <button type="button" id="email-test" disabled><span id="email-test-label">Send Test Email</span></button>
+          </div>
+        </fieldset>
+        <div class="msg" id="email-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="service-timing-title">
         <h2 id="service-timing-title">Service Mode timing</h2>

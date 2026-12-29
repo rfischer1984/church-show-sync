@@ -97,6 +97,7 @@ func (s *T) env() []string {
 		"SYNC_QUOTA_MB=4",
 		"SYNC_BACKUP_DIR="+filepath.Join(s.dir, "backups"),
 		"SYNC_BACKUP_KEEP=2",
+		"SYNC_BACKUP_COPY_DIR=",
 		"SYNC_TRUSTED_PROXIES=",
 		"SYNC_RELEASE_KEYS=",
 		"SYNC_BEHIND_CLOUDFLARE=",

@@ -66,7 +66,7 @@ func connect(path string) (*sql.DB, error) {
 // because the Rust server refuses a database with a newer user_version, and it ignores tables
 // and indexes it doesn't know (SQLite keeps the indexes up to date for it), so switching back
 // still works.
-var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable}
+var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable}
 
 // OpenDB opens (and if needed creates and migrates) the database.
 func OpenDB(path string) (*DB, error) {
@@ -344,9 +344,9 @@ func dbPrune(c *Conn, set *Settings) error {
 
 // ------------------------------------------------------------------ backups and restores
 
-// dbSnapshot writes a consistent copy of the live database at dest (which must not exist
+// dbCopyLive writes a consistent copy of the live database at dest (which must not exist
 // yet). Uses its own connection, so the server keeps answering while it runs.
-func dbSnapshot(live, dest string) error {
+func dbCopyLive(live, dest string) error {
 	d, err := connect(live)
 	if err != nil {
 		return err
@@ -356,6 +356,49 @@ func dbSnapshot(live, dest string) error {
 		return err
 	}
 	return syncFile(dest)
+}
+
+// storedFile is one uploaded file as a database records it.
+type storedFile struct {
+	hash BlobHash
+	size int64
+}
+
+// openBackup runs f on a finished database copy, without changing it or writing beside it.
+func openBackup(path string, f func(c *Conn) error) error {
+	d, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro&immutable=1")
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return withConn(d, f)
+}
+
+// dbStoredFiles is every uploaded file a database copy records.
+func dbStoredFiles(path string) ([]storedFile, error) {
+	var files []storedFile
+	err := openBackup(path, func(c *Conn) (err error) {
+		files, err = queryAll(c, func(r scanner) (f storedFile, err error) {
+			err = r.Scan(&f.hash, &f.size)
+			return
+		}, "SELECT hash, size FROM blobs ORDER BY hash")
+		return
+	})
+	return files, err
+}
+
+// dbCheckIntegrity is SQLite's own check of a database copy.
+func dbCheckIntegrity(path string) error {
+	return openBackup(path, func(c *Conn) error {
+		var found string
+		if err := c.QueryRow("PRAGMA integrity_check(1)").Scan(&found); err != nil {
+			return err
+		}
+		if found != "ok" {
+			return errors.New(found)
+		}
+		return nil
+	})
 }
 
 func syncFile(path string) error {

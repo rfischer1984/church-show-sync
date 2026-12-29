@@ -19,3 +19,19 @@ _Avoid_: Push, notification, event
 **Service Mode**:
 A pause on **Releases**, turned on by an admin for a team service so no computer is offered one while it runs. **Changes** still sync.
 _Avoid_: Live mode, maintenance mode
+
+**Backup**:
+A copy of the database together with every file it needs, checked and ready to restore. Only a **Lost File** may be missing from one.
+_Avoid_: Snapshot, dump
+
+**Failed Backup**:
+An attempt to make a **Backup** that didn't finish or didn't pass its checks. It never replaces a backup.
+_Avoid_: Partial backup, incomplete backup
+
+**Second Copy**:
+The same **Backups** kept in another folder an admin chose, meant to be on a different disk.
+_Avoid_: Mirror, replica, offsite backup
+
+**Lost File**:
+An uploaded file the server should have, but that is gone or damaged in both the live data and every **Backup** folder.
+_Avoid_: Missing file, orphan

@@ -18,7 +18,7 @@ This is a small volunteer project, so a reply may take a few days. You'll be nam
 
 ## Who can read the files
 
-Connections use HTTPS, but the server doesn't encrypt the files it stores. Whoever runs the server can read everyone's library, and so can anyone who gets a copy of its data folder or a backup. Passwords are stored only as hashes. Sign in only to a server run by someone you trust, and keep backups somewhere private.
+Connections use HTTPS, but the server doesn't encrypt the files it stores. Whoever runs the server can read everyone's library, and so can anyone who gets a copy of its data folder or a backup. Account passwords are stored only as hashes. If you set up email, the mail server's password is stored as you typed it, in `mail-password.json` in the data folder. It isn't in backups. Sign in only to a server run by someone you trust, and keep backups somewhere private.
 
 ## Versions
 

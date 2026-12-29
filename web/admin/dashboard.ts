@@ -1,10 +1,12 @@
 // The Dashboard: the server's status and counts from its own data.
 
-import { $, messenger } from './dom.js';
+import { $, h, messenger } from './dom.js';
 import { api, load, type Current } from './api.js';
 import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
-import type { Account, AdminDevices, Health, Teams } from './types.js';
+import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
+import { resetSpace, showSpaceOnDashboard } from './disk-space.js';
+import type { Account, AdminDevices, BackupsInfo, EmailInfo, Health, Teams } from './types.js';
 
 const dashSay = messenger($('dash-msg'));
 
@@ -50,6 +52,29 @@ async function loadCounts(current: Current): Promise<void> {
   stat('teams', String(teams.teams.length), '');
 }
 
+/** Shows a warning only while backups or the Second Copy are failing, files are lost or damaged, or a disk is too full for the next backup. */
+async function loadBackupWarning(current: Current): Promise<void> {
+  const info = await api<BackupsInfo>('GET', '/v1/admin/backups');
+  if (!current()) return;
+  const status = info.status.main;
+  $('backup-flag').hidden = !status.failure;
+  $('backup-flag-text').textContent = failingWords(status) + ' Last good backup: ' + lastGood(status, info.files.length > 0) + '.';
+  $('backup-flag-reason').textContent = failureReason(status);
+  const troubles = fileTroubles(info);
+  $('files-flag').hidden = !troubles.length;
+  $('files-flag-text').replaceChildren(...troubles.map(text => h('p', { text })));
+  const copy = info.status.second_copy;
+  $('copy-flag').hidden = !copy.failure;
+  $('copy-flag-text').textContent = failingWords(copy) + ' Last good Second Copy: ' + lastGood(copy, false) + '.';
+  $('copy-flag-reason').textContent = failureReason(copy);
+  showSpaceOnDashboard(info);
+}
+
+async function loadEmailWarning(current: Current): Promise<void> {
+  const info = await api<EmailInfo>('GET', '/v1/admin/email');
+  if (current()) $('email-flag').hidden = !info.failure;
+}
+
 onReleases(list => {
   const apps = new Set(list.map(r => r.app)).size;
   stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -58,10 +83,17 @@ onReleases(list => {
 export function showDashboard(): void {
   void loadHealth();
   void load(dashSay, loadCounts);
+  void load(dashSay, loadBackupWarning);
+  void load(dashSay, loadEmailWarning);
   void loadReleases();
 }
 
 export function resetDashboard(): void {
   for (const name of ['accounts', 'online', 'teams', 'updates']) stat(name, '…');
+  $('backup-flag').hidden = true;
+  $('files-flag').hidden = true;
+  $('copy-flag').hidden = true;
+  $('email-flag').hidden = true;
+  resetSpace();
   dashSay('');
 }

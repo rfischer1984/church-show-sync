@@ -275,6 +275,16 @@ var libraryKinds = []kindWords{
 	{"bible", "Bible", "Bibles"},
 }
 
+// kindWord is one item's kind to start a sentence with: "Song", "Media folder".
+func kindWord(kind string) string {
+	for _, k := range libraryKinds {
+		if k.kind == kind {
+			return strings.ToUpper(k.one[:1]) + k.one[1:]
+		}
+	}
+	return "Item"
+}
+
 // kindCounts is "3 songs, 2 presentations" from "song:3,presentation:2".
 func kindCounts(kinds string) string {
 	counts := map[string]int64{}
@@ -517,6 +527,30 @@ var storedKinds = map[string]storedKind{
 	storedBackupDownload: {"backup", settingsLink, func(d *activityDetail) string {
 		return d.By + " downloaded the backup " + d.File + " (" + byteWords(d.Bytes) + ")"
 	}},
+	storedEmailChanged: {"settings", settingsLink, func(d *activityDetail) string {
+		return d.By + " changed the email settings"
+	}},
+	storedEmailOff: {"settings", settingsLink, func(d *activityDetail) string {
+		return d.By + " turned email off"
+	}},
+	storedBackupFailed: {"backup", settingsLink, func(d *activityDetail) string {
+		return d.placeWords().started + ": " + d.Reason
+	}},
+	storedBackupRecovered: {"backup", settingsLink, func(d *activityDetail) string {
+		text := d.placeWords().is + " working again"
+		if d.File != "" {
+			text += ": " + d.File
+		}
+		return text
+	}},
+}
+
+// placeWords is for the place a line is about, the backup folder unless it says otherwise.
+func (d *activityDetail) placeWords() placeWords {
+	if words, ok := wordsFor[d.Place]; ok {
+		return words
+	}
+	return wordsFor[mainBackups]
 }
 
 func noLink(*activityDetail) string       { return "" }

@@ -1,15 +1,20 @@
 // Settings: who is signed in, signing out, changing the admin's own password, and the server's
-// settings (storage limits, backups, Service Mode timing, cleanup times), one card each.
+// settings (storage limits, backups, Service Mode timing, cleanup times), one card each. The
+// Email card is in email.ts.
 
 import { $, actionButton, fact, h, messenger, sayOk, table, type Say } from './dom.js';
 import { adminAction, api, downloadFile, errorText, load, me, newest } from './api.js';
 import { openDialog } from './dialog.js';
-import { bytes, when } from './format.js';
-import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage } from './types.js';
+import { resetEmail, showEmail } from './email.js';
+import { bytes, count, when } from './format.js';
+import { resetSecondCopy, showSecondCopy } from './second-copy.js';
+import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
+import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage, TroubledFile } from './types.js';
 
 const passwordMsg = $('password-msg');
 const passwordSay = messenger(passwordMsg);
 const settingsUrl = '/v1/admin/settings';
+const backupsUrl = '/v1/admin/backups';
 const settingsRequests = newest();
 
 /** A size in MB: a MB/GB choice, and maybe a No limit tick box. */
@@ -127,11 +132,26 @@ function showStorage(page: SettingsPage): void {
 }
 
 function showBackups(info: BackupsInfo): void {
-  const newestFile = info.files[0];
+  const status = info.status.main;
+  const working = status.last_good ? h('span', { className: 'green', text: 'Working' }) : 'No backup made yet';
   $('backup-facts').replaceChildren(
+    fact('Status', status.failure ? h('span', { className: 'red', text: 'Failing' }) : working),
+    fact('Last good backup', lastGood(status, info.files.length > 0)),
+    fact('Last weekly check', info.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'),
     fact('Backup folder', info.folder),
-    fact('Newest backup', newestFile ? when(newestFile.created) : 'None yet'),
   );
+  $('backup-warning').hidden = !status.failure;
+  $('backup-warning-since').textContent = failingWords(status);
+  $('backup-warning-reason').textContent = failureReason(status);
+  const troubles = fileTroubles(info);
+  $('files-warning').hidden = !troubles.length;
+  $('files-warning-text').replaceChildren(...troubles.map(text => h('p', { text })));
+  $('troubled-files').replaceChildren(
+    ...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost.filter(file => !file.unchecked)),
+    ...troubledFiles('Files that may be lost', 'The Second Copy couldn\'t be checked, and it may still have good copies. Connect its drive. The server looks there every hour, and a file it finds goes off this list by itself.', status.lost.filter(file => file.unchecked)),
+    ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts these files back, also in place of damaged ones. It also puts every library back to how it was when that backup was made.', status.backup_only),
+  );
+  showSecondCopy(info);
   $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
   $('backup-list').replaceChildren(info.files.length
     ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -141,10 +161,30 @@ function showBackups(info: BackupsInfo): void {
     : h('p', { className: 'empty', text: 'No backups yet. The first one is made when the server starts, or press Back Up Now.' }));
 }
 
-/** A backup's name, with a Manual marker on Back Up Now's (they're kept apart from the nightly ones). */
+/** At most this many files are listed; a dead disk can lose thousands. */
+const FILES_SHOWN = 100;
+
+/** A heading, what to do and the files, or nothing when there are none. */
+function troubledFiles(title: string, help: string, files: TroubledFile[]): Node[] {
+  if (!files.length) return [];
+  const more = files.length - FILES_SHOWN;
+  return [
+    h('h3', { text: title }),
+    h('p', { className: 'muted', text: help }),
+    table(['File', 'Used in', 'Size', 'On the server'], files.slice(0, FILES_SHOWN).map(file => [
+      h('span', { className: 'backup-name' }, file.name || 'No name to show', h('div', { className: 'who', text: file.hash })),
+      file.where || 'Not known', bytes(file.size), (file.damaged ? 'Damaged' : 'Missing') + (file.searching ? ', looking in the Second Copy' : ''),
+    ])),
+    more > 0 && h('p', { className: 'muted', text: 'And ' + count(more, 'more file', 'more files') + '.' }),
+  ].filter(node => node !== false);
+}
+
+/** A backup's name, with markers: Manual on Back Up Now's (they're kept apart from the nightly ones), and how its check went unless it's good. */
 function backupName(file: BackupFile): Node {
   const name = h('span', { className: 'backup-name' }, file.name);
   if (file.manual) name.append(' ', h('span', { className: 'pill plain', text: 'Manual' }));
+  if (file.check === 'damaged') name.append(' ', h('span', { className: 'pill red', text: 'Damaged' }));
+  if (file.check === 'not_checked') name.append(' ', h('span', { className: 'pill plain', text: 'Not Checked' }));
   return name;
 }
 
@@ -163,17 +203,22 @@ function showSettingsPage(page: SettingsPage, touched?: SettingCard): void {
   showBackups(page.backups);
 }
 
-export function showSettings(): void {
+/** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
+export function showSettings(path: string[]): void {
   const user = me();
   $('settings-name').textContent = user?.name ?? '';
   $('settings-email').textContent = user?.email ?? '';
   $('settings-address').textContent = location.host;
   passwordSay('');
   for (const c of settingCards) c.say('');
+  showEmail();
   const still = settingsRequests.next();
   void load(storageCard.say, async current => {
     const page = await api<SettingsPage>('GET', settingsUrl);
-    if (current() && still()) showSettingsPage(page);
+    if (!current() || !still()) return;
+    showSettingsPage(page);
+    if (path[0] === 'backups') $('backups-title').focus();
+    if (path[0] === 'email') $('email-title').focus();
   });
 }
 
@@ -190,9 +235,14 @@ export function resetSettings(): void {
     }
     $<HTMLButtonElement>(c.save).disabled = true;
   }
+  resetEmail();
+  resetSecondCopy();
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();
+  $('backup-warning').hidden = true;
+  $('files-warning').hidden = true;
+  $('troubled-files').replaceChildren();
 }
 
 /** Saves the card's changed settings. */
@@ -250,7 +300,11 @@ $('backup-now').addEventListener('click', () => {
     const label = $('backup-now-label');
     label.textContent = 'Backing up…';
     try {
-      const made = await api<BackupMade>('POST', '/v1/admin/backups');
+      const made = await api<BackupMade>('POST', backupsUrl).catch(async (e: unknown) => {
+        const info = await api<BackupsInfo>('GET', backupsUrl).catch(() => null);
+        if (info && current()) showBackups(info);
+        throw e;
+      });
       if (!current()) return;
       showBackups(made.backups);
       sayOk(backupCard.box, 'Backed up: ' + made.backup.name + ' (' + bytes(made.backup.size) + ').');
@@ -269,7 +323,7 @@ function confirmDownload(name: string, size: number): void {
     ],
     submit: 'Download',
     run: async () => {
-      await downloadFile('/v1/admin/backups/' + encodeURIComponent(name), name);
+      await downloadFile(backupsUrl + '/' + encodeURIComponent(name), name);
       sayOk(backupCard.box, 'Downloaded ' + name + '.');
     },
   });

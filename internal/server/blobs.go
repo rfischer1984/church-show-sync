@@ -7,10 +7,14 @@ package server
 // upload carries on after one) until the last piece arrives.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -230,76 +234,301 @@ func (b *Blobs) place(guard *tempFile, hash BlobHash) error {
 	return nil
 }
 
-// copyMissing copies files dest doesn't have yet (for backups and restores).
-func copyMissing(from, dest string) error {
-	shards, err := os.ReadDir(from)
+// hasFile: the folder has the file at its recorded size.
+func (b *Blobs) hasFile(f storedFile) bool {
+	info, err := os.Stat(b.Path(f.hash))
+	return err == nil && info.Mode().IsRegular() && info.Size() == f.size
+}
+
+// fileState is how a recorded file is in one folder.
+type fileState int
+
+const (
+	fileGood fileState = iota
+	fileGone
+	fileDamaged
+)
+
+// look is how a file is in this folder, going by its size and, with reread, its contents too.
+// The error is a folder or file that can't be looked at, which says nothing about the file.
+func (b *Blobs) look(f storedFile, reread bool) (fileState, error) {
+	info, err := os.Stat(b.Path(f.hash))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fileGone, nil
+	case err != nil:
+		return 0, err
+	case !info.Mode().IsRegular() || info.Size() != f.size:
+		return fileDamaged, nil
+	case !reread:
+		return fileGood, nil
+	}
+	return b.reread(f.hash)
+}
+
+// reread is how a file is in this folder, going by its contents alone.
+func (b *Blobs) reread(hash BlobHash) (fileState, error) {
+	in, err := os.Open(b.Path(hash))
+	if errors.Is(err, fs.ErrNotExist) {
+		return fileGone, nil
+	}
 	if err != nil {
-		return nil
+		return 0, err
+	}
+	defer in.Close()
+	sum, err := sumOf(in)
+	switch {
+	case errors.Is(err, errUnreadable):
+		return fileDamaged, nil
+	case err != nil:
+		return 0, err
+	case sum != hash:
+		return fileDamaged, nil
+	}
+	return fileGood, nil
+}
+
+// errUnreadable: a file opened, but reading its contents failed, as on a bad part of a disk.
+var errUnreadable = errors.New("couldn't read the file")
+
+// sumOf is the SHA-256 of a file's contents.
+func sumOf(in io.Reader) (BlobHash, error) { return copySum(io.Discard, in) }
+
+// copySum copies in to out and gives the SHA-256 of what it copied. A read that fails part-way
+// is errUnreadable.
+func copySum(out io.Writer, in io.Reader) (BlobHash, error) {
+	h := sha256.New()
+	got, err := copyAtMost(io.MultiWriter(out, h), in, math.MaxUint64)
+	if err != nil {
+		return "", err
+	}
+	if got.read != nil {
+		return "", fmt.Errorf("%w: %w", errUnreadable, got.read)
+	}
+	return BlobHash(hex.EncodeToString(h.Sum(nil))), nil
+}
+
+// rereadFiles reads every file in a folder of stored files and sorts them into those that match
+// their hash and those that don't. between runs before each file. It ends early with ctx. run (or
+// nil) notes progress.
+func rereadFiles(ctx context.Context, run *copyRun, folder fs.FS, between func()) (good, damaged hashSet, err error) {
+	good, damaged = hashSet{}, hashSet{}
+	sum := func(path string) (BlobHash, error) {
+		f, err := folder.Open(path)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		return sumOf(untilDone{ctx, f, run})
+	}
+	shards, err := fs.ReadDir(folder, ".")
+	if errors.Is(err, fs.ErrNotExist) {
+		return good, damaged, nil
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	for _, shard := range shards {
-		name := shard.Name()
-		if name == "tmp" || name == partialDir || !shard.IsDir() {
+		if !shard.IsDir() {
 			continue
 		}
-		out := filepath.Join(dest, name)
-		if !exists(out) {
-			if err := os.MkdirAll(out, 0o777); err != nil {
-				return err
-			}
-			if err := syncDir(dest); err != nil {
-				return err
-			}
-		}
-		files, err := os.ReadDir(filepath.Join(from, name))
+		files, err := fs.ReadDir(folder, shard.Name())
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		for _, f := range files {
-			src := filepath.Join(from, name, f.Name())
-			to := filepath.Join(out, f.Name())
-			if exists(to) || filepath.Ext(f.Name()) == ".partial" {
+			hash, err := ParseBlobHash(f.Name())
+			if err != nil || f.Name()[:2] != shard.Name() || !f.Type().IsRegular() {
 				continue
 			}
-			if err := os.MkdirAll(out, 0o777); err != nil {
-				return err
-			}
-			part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
-			if err := copyFile(src, part, true); err != nil {
-				return fmt.Errorf("couldn't copy %s: %w", src, err)
-			}
-			if err := os.Rename(part, to); err != nil {
-				return err
-			}
-			if err := syncDir(out); err != nil {
-				return err
+			between()
+			got, err := sum(shard.Name() + "/" + f.Name())
+			switch {
+			case ctx.Err() != nil:
+				return nil, nil, ctx.Err()
+			case errors.Is(err, fs.ErrNotExist):
+			case err != nil || got != hash:
+				damaged[hash] = true
+			default:
+				good[hash] = true
 			}
 		}
 	}
-	return nil
+	return good, damaged, nil
+}
+
+// fileReview is what copyStored found wrong with the live files, for the admin.
+type fileReview struct {
+	// lost are Lost Files: no good copy in either folder.
+	lost []TroubledFile
+	// backupOnly are gone or damaged in the live data, with a good copy in the backup folder.
+	backupOnly []TroubledFile
+	// looked is every file it looked at.
+	looked hashSet
+}
+
+// copyStored makes dest have a good copy of every file from has (for backups), and never writes
+// to from. A file's size says whether dest's copy is good, but for the doubtful ones, which an
+// earlier check found damaged, the contents do. A file with no good copy in either is a Lost File,
+// not an error.
+func copyStored(from, dest *Blobs, files []storedFile, doubtful hashSet) (fileReview, error) {
+	r := fileReview{looked: hashSet{}}
+	for _, f := range files {
+		reread := doubtful[f.hash]
+		kept, err := dest.look(f, reread)
+		if err != nil {
+			return r, fmt.Errorf("couldn't look at a file in the backup folder: %w", err)
+		}
+		live, err := from.look(f, reread)
+		if err != nil {
+			return r, fmt.Errorf("couldn't look at an uploaded file: %w", err)
+		}
+		if kept != fileGood && live == fileGood {
+			src, to := from.Path(f.hash), dest.Path(f.hash)
+			if err := makeShard(dest.root, filepath.Dir(to)); err != nil {
+				return r, err
+			}
+			err := copyIntoPlace(src, to, f.hash)
+			switch {
+			case errors.Is(err, errDamagedSource):
+				live = fileDamaged
+			case err != nil:
+				return r, err
+			default:
+				kept = fileGood
+			}
+		}
+		r.looked[f.hash] = true
+		if live == fileGood {
+			continue
+		}
+		trouble := TroubledFile{Hash: f.hash, Size: f.size, Damaged: live == fileDamaged}
+		if kept == fileGood {
+			r.backupOnly = append(r.backupOnly, trouble)
+		} else {
+			r.lost = append(r.lost, trouble)
+		}
+	}
+	return r, nil
+}
+
+// makeShard makes a shard folder in root, if it isn't there, so that it survives a power cut.
+func makeShard(root, shard string) error {
+	if exists(shard) {
+		return nil
+	}
+	if err := os.MkdirAll(shard, 0o777); err != nil {
+		return err
+	}
+	return syncDir(root)
+}
+
+// errDamagedSource: a file to copy doesn't match its hash, or can't be read to its end.
+var errDamagedSource = errors.New("the file is damaged")
+
+// copyIntoPlace copies a file under a temporary name and renames it to `to`, so a half-made
+// copy never has the real name. A copy that doesn't have the hash want isn't put in place
+// (errDamagedSource).
+func copyIntoPlace(src, to string, want BlobHash) error {
+	part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
+	sum, err := copyFileSum(src, part, true)
+	if errors.Is(err, errUnreadable) || err == nil && sum != want {
+		_ = os.Remove(part)
+		return errDamagedSource
+	}
+	if err != nil {
+		_ = os.Remove(part)
+		return fmt.Errorf("couldn't copy an uploaded file: %w", err)
+	}
+	if err := os.Rename(part, to); err != nil {
+		_ = os.Remove(part)
+		return err
+	}
+	return syncDir(filepath.Dir(to))
+}
+
+// restoreFiles puts a backup folder's files in the live data, for a restore. A good live file is
+// left as it is, and only a file that matches its hash is put in place, in one step, because the
+// server may be running. It goes on past the files it can't put back, and gives why for those of
+// needed. The backup folder's other files are for other backups.
+func restoreFiles(from, live *Blobs, needed []storedFile) map[BlobHash]error {
+	failed := map[BlobHash]error{}
+	done := hashSet{}
+	for _, f := range needed {
+		done[f.hash] = true
+		if err := restoreFile(from, live, f.hash); err != nil {
+			failed[f.hash] = err
+		}
+	}
+	shards, _ := os.ReadDir(from.root)
+	for _, shard := range shards {
+		files, _ := os.ReadDir(filepath.Join(from.root, shard.Name()))
+		for _, f := range files {
+			hash, err := ParseBlobHash(f.Name())
+			if err != nil || f.Name()[:2] != shard.Name() || done[hash] {
+				continue
+			}
+			_ = restoreFile(from, live, hash)
+		}
+	}
+	return failed
+}
+
+func restoreFile(from, live *Blobs, hash BlobHash) error {
+	state, err := live.reread(hash)
+	if err != nil {
+		return fmt.Errorf("couldn't look at the server's own copy: %w", err)
+	}
+	if state == fileGood {
+		return nil
+	}
+	src, to := from.Path(hash), live.Path(hash)
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return errors.New("the backup folder doesn't have it")
+	}
+	if err := makeShard(live.root, filepath.Dir(to)); err != nil {
+		return err
+	}
+	err = copyIntoPlace(src, to, hash)
+	if errors.Is(err, errDamagedSource) {
+		return errors.New("it's damaged in the backup folder")
+	}
+	return err
 }
 
 // copyFile copies a file's bytes; durable also syncs the copy to disk (plain is
 // std::fs::copy).
 func copyFile(src, dst string, durable bool) error {
+	_, err := copyFileSum(src, dst, durable)
+	return err
+}
+
+// copyFileSum is copyFile, and gives the SHA-256 of what it copied (copySum).
+func copyFileSum(src, dst string, durable bool) (BlobHash, error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer in.Close()
+	return writeSum(in, dst, durable)
+}
+
+func writeSum(in io.Reader, dst string, durable bool) (BlobHash, error) {
 	out, err := os.Create(dst)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer out.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		return err
+	sum, err := copySum(out, in)
+	if err != nil {
+		return "", err
 	}
 	if durable {
 		if err := out.Sync(); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return out.Close()
+	return sum, out.Close()
 }
 
 // copied is how a copyAtMost went.
