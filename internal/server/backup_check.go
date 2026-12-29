@@ -109,7 +109,7 @@ func rereadBackups(ctx context.Context, a *App) error {
 		return f()
 	}
 	blobs := &Blobs{root: filepath.Join(dir, "blobs")}
-	good, damaged, err := rereadFiles(ctx, os.DirFS(blobs.root), func() { a.mainFolder.Lock(); a.mainFolder.Unlock() })
+	good, damaged, err := rereadFiles(ctx, nil, os.DirFS(blobs.root), func() { a.mainFolder.Lock(); a.mainFolder.Unlock() })
 	if err != nil {
 		return err
 	}

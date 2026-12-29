@@ -301,8 +301,9 @@ func copySum(out io.Writer, in io.Reader) (BlobHash, error) {
 }
 
 // rereadFiles reads every file in a folder of stored files and sorts them into those that match
-// their hash and those that don't. between runs before each file. It ends early with ctx.
-func rereadFiles(ctx context.Context, folder fs.FS, between func()) (good, damaged hashSet, err error) {
+// their hash and those that don't. between runs before each file. It ends early with ctx. run (or
+// nil) notes progress.
+func rereadFiles(ctx context.Context, run *copyRun, folder fs.FS, between func()) (good, damaged hashSet, err error) {
 	good, damaged = hashSet{}, hashSet{}
 	sum := func(path string) (BlobHash, error) {
 		f, err := folder.Open(path)
@@ -310,7 +311,7 @@ func rereadFiles(ctx context.Context, folder fs.FS, between func()) (good, damag
 			return "", err
 		}
 		defer f.Close()
-		return sumOf(untilDone{ctx, f})
+		return sumOf(untilDone{ctx, f, run})
 	}
 	shards, err := fs.ReadDir(folder, ".")
 	if errors.Is(err, fs.ErrNotExist) {

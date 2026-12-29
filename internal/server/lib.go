@@ -281,6 +281,8 @@ type App struct {
 	backupStatus backupStatuses
 	// secondCopy is copying backups to another folder (second_copy.go).
 	secondCopy *secondCopy
+	// space is whether the backup disks have room for the next backup (disk_space.go).
+	space diskSpace
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).
 	housekept time.Time
 }

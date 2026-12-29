@@ -16,10 +16,11 @@ import (
 )
 
 // checkSecondCopy does the weekly check of the Second Copy's folder if it's due and copying there
-// works. copyNow runs between files when a new backup is waiting, or an hour has passed.
-func (a *App) checkSecondCopy(ctx context.Context, copyNow func()) {
+// works. It's part of the round run, so a check that hangs shows as a stuck copy does
+// (second_copy_stuck.go). When a round is asked for, it does one between two files.
+func (a *App) checkSecondCopy(server context.Context, run *copyRun) {
 	sc := a.secondCopy
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(server)
 	defer cancel()
 	sc.mu.Lock()
 	sc.stopCheck = cancel
@@ -30,19 +31,13 @@ func (a *App) checkSecondCopy(ctx context.Context, copyNow func()) {
 	if ctx.Err() != nil || err != nil || set.Folder == "" || s.Failure != nil || s.LastGood == nil || !s.checkIsOld() {
 		return
 	}
-	sc.checking.Store(true)
-	defer sc.checking.Store(false)
-	copied := time.Now()
-	err = a.rereadSecondCopy(ctx, set.Folder, func() {
-		select {
-		case <-sc.wake:
-		default:
-			if time.Since(copied) < time.Hour {
-				return
-			}
+	sc.setChecking(run, true)
+	defer sc.setChecking(run, false)
+	err = a.rereadSecondCopy(ctx, run, set.Folder, func() {
+		if sc.takeWanted(run) {
+			a.copyLogged(server, run)
+			sc.setChecking(run, true)
 		}
-		copyNow()
-		copied = time.Now()
 	})
 	switch {
 	case ctx.Err() != nil:
@@ -57,8 +52,8 @@ func (a *App) checkSecondCopy(ctx context.Context, copyNow func()) {
 // rereadSecondCopy rereads every file in the Second Copy's folder, replaces damaged and missing
 // ones from a good copy in the main backup folder or the live data, does the same for damaged
 // database copies, and notes what it found.
-func (a *App) rereadSecondCopy(ctx context.Context, folder string, between func()) error {
-	c, err := a.openCopying(ctx, folder)
+func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string, between func()) error {
+	c, err := a.openCopying(ctx, run, folder)
 	if err != nil {
 		return err
 	}
@@ -67,7 +62,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, folder string, between func(
 	if err != nil {
 		return err
 	}
-	good, damaged, err := rereadFiles(ctx, blobs, between)
+	good, damaged, err := rereadFiles(ctx, run, blobs, between)
 	if err != nil {
 		return err
 	}
@@ -95,6 +90,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, folder string, between func(
 			continue
 		}
 		files, err := readBackup(filepath.Join(folder, name))
+		run.progress()
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -137,7 +133,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, folder string, between func(
 		return ctx.Err()
 	}
 	a.backupsChecked(secondCopyBackups, checked, damaged, nil)
-	if cantWrite != nil {
+	if cantWrite != nil && !run.noted {
 		a.backupFailed(secondCopyBackups, cantWrite)
 	}
 	return cantWrite
@@ -214,14 +210,20 @@ func (c *copying) rescue(f storedFile) (ok bool, err error) {
 	}
 	part := to + ".rescue.partial" // a main backup may be writing the plain one
 	defer func() { _ = os.Remove(part) }()
-	sum, err := writeSum(untilDone{c.ctx, in}, part, true)
+	sum, err := writeSum(untilDone{c.ctx, in, c.run}, part, true)
 	if errors.Is(err, errUnreadable) || err == nil && sum != f.hash {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	c.a.mainFolder.Lock()
+	for !c.a.mainFolder.TryLock() { // a long main backup isn't the drive being stuck
+		if err := c.ctx.Err(); err != nil {
+			return false, err
+		}
+		c.run.progress()
+		time.Sleep(100 * time.Millisecond)
+	}
 	defer c.a.mainFolder.Unlock()
 	if err := os.Rename(part, to); err != nil {
 		return false, err

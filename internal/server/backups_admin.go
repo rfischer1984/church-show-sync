@@ -44,6 +44,8 @@ type BackupsInfo struct {
 	// Status is how backups are going, by place.
 	Status     map[backupPlace]BackupStatus `json:"status"`
 	SecondCopy SecondCopyInfo               `json:"second_copy"`
+	// LowSpace is the places whose disk is too full for the next backup, null for the others.
+	LowSpace map[backupPlace]*SpaceWarning `json:"low_space"`
 }
 
 // BackupMade is Back Up Now's answer: the new backup and the list after it.
@@ -85,7 +87,7 @@ func backupsInfo(a *App) BackupsInfo {
 	for i := range files {
 		files[i].Check = status[mainBackups].backupCheck(files[i].Name)
 	}
-	return BackupsInfo{Folder: a.Config.BackupDir, Files: files, Running: a.backingUp.Load(), Checking: a.checking.Load(), Status: status, SecondCopy: secondCopyInfo(a)}
+	return BackupsInfo{Folder: a.Config.BackupDir, Files: files, Running: a.backingUp.Load(), Checking: a.checking.Load(), Status: status, SecondCopy: secondCopyInfo(a), LowSpace: a.lowSpace()}
 }
 
 func adminBackups(a *App, w http.ResponseWriter, r *http.Request) error {
@@ -107,6 +109,7 @@ func adminBackupNow(a *App, w http.ResponseWriter, r *http.Request) error {
 	if errors.Is(err, errBackupRunning) {
 		return apiErr(http.StatusConflict, backupRunning)
 	}
+	a.checkMainSpace()
 	if err != nil {
 		slog.Error("backup failed: " + err.Error())
 		return apiErr(http.StatusInternalServerError, "The backup failed: "+err.Error())

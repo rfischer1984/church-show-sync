@@ -81,6 +81,16 @@
         <p id="copy-flag-reason"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+        <p id="space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="copy-space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+        <p id="copy-space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -436,6 +446,10 @@
           <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
           <div id="files-warning-text"></div>
         </div>
+        <div class="warning" id="space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+          <p id="space-warning-text"></p>
+        </div>
         <dl class="facts" id="backup-facts"></dl>
         <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
           <div class="setting">
@@ -459,6 +473,10 @@
           <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
           <p id="copy-warning-since"></p>
           <p id="copy-warning-reason"></p>
+        </div>
+        <div class="warning" id="copy-space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+          <p id="copy-space-warning-text"></p>
         </div>
         <div class="warning" id="copy-same-disk" role="status" hidden>
           <p class="row"><svg data-icon="alert"></svg><b>This folder is on the same disk as the live data</b></p>

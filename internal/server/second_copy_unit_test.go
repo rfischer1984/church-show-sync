@@ -154,7 +154,7 @@ func TestSecondCopyKeepsTheNewest(t *testing.T) {
 func TestCopyStopsWhenTheMarkerGoes(t *testing.T) {
 	a, folder := secondCopyApp(t, "usb")
 	hourlyCheck(a)
-	c, err := a.openCopying(context.Background(), folder)
+	c, err := a.openCopying(context.Background(), nil, folder)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestCheckStopsWhenTheMarkerGoes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err := a.rereadSecondCopy(context.Background(), folder, func() { _ = os.Remove(filepath.Join(folder, secondCopyMarker)) })
+	err := a.rereadSecondCopy(context.Background(), nil, folder, func() { _ = os.Remove(filepath.Join(folder, secondCopyMarker)) })
 	if err == nil {
 		t.Fatal("the check went on without the marker")
 	}
@@ -205,7 +205,11 @@ func TestCheckStopsWhenTheMarkerGoes(t *testing.T) {
 func TestSecondCopyIsRereadEveryWeek(t *testing.T) {
 	a, folder := secondCopyApp(t, "usb")
 	hourlyCheck(a)
-	check := func() { a.checkSecondCopy(context.Background(), func() {}) }
+	check := func() {
+		run := a.secondCopy.begin()
+		defer a.secondCopy.end(run)
+		a.checkSecondCopy(context.Background(), run)
+	}
 	check()
 	if a.BackupStatus(secondCopyBackups).LastCheck == nil {
 		t.Fatal("the first check comes with the first copy")

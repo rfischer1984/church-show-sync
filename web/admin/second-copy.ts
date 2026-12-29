@@ -4,6 +4,7 @@ import { $, actionButton, fact, h, messenger, sayOk } from './dom.js';
 import { adminAction, api, ApiError, load, newest } from './api.js';
 import { openDialog } from './dialog.js';
 import { failingWords, failureReason, lastGood } from './backup-status.js';
+import { showSpaceInSettings } from './disk-space.js';
 import { when } from './format.js';
 import type { BackupsInfo } from './types.js';
 
@@ -55,6 +56,7 @@ export function showSecondCopy(info: BackupsInfo, saved = false): void {
   } else {
     source.replaceChildren(h('small', { text: copy.source === 'env' ? 'From the server\'s setup file (SYNC_BACKUP_COPY_DIR).' : 'Default.' }));
   }
+  showSpaceInSettings(info);
   updateCopyButtons();
 
   window.clearTimeout(copyTimer);

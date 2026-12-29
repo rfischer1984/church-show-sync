@@ -237,6 +237,7 @@ func Nightly(a *App, stop <-chan struct{}) {
 // again however new the last good one is, and housekeeping runs once a day (and when
 // the server starts) whether or not a backup was due.
 func nightlyOnce(a *App) {
+	a.checkMainSpace()
 	if nightlyBackupDue(a.Config.BackupDir) || a.BackupStatus(mainBackups).Failure != nil {
 		switch p, err := RunBackup(a); {
 		case errors.Is(err, errBackupRunning):
@@ -246,6 +247,7 @@ func nightlyOnce(a *App) {
 		default:
 			slog.Info("backup saved: " + p)
 		}
+		a.checkMainSpace()
 	}
 	if !a.housekept.IsZero() && time.Since(a.housekept) < 24*time.Hour {
 		return

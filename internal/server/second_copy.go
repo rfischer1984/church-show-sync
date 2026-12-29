@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 )
 
 // secondCopyBackups is the Second Copy's folder.
@@ -75,15 +74,15 @@ type secondCopy struct {
 	stop      context.CancelFunc // ends the copy running now
 	stopCheck context.CancelFunc // ends the weekly check running now
 	sameDisk  bool
-	running   atomic.Bool
-	checking  atomic.Bool
+	runs      []*copyRun // usually one; a stuck one stays (second_copy_stuck.go)
 	wake      chan struct{}
-	// unusable are main backups that can't be copied (only a copy in progress touches it).
-	unusable map[string]bool
+	ended     chan struct{} // a run ended
+	// unusable is the names of main backups that can't be copied.
+	unusable sync.Map
 }
 
 func newSecondCopy() *secondCopy {
-	return &secondCopy{wake: make(chan struct{}, 1), unusable: map[string]bool{}}
+	return &secondCopy{wake: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
 }
 
 // due asks for a copy now instead of at the next hourly check.
@@ -111,8 +110,8 @@ func secondCopyInfo(a *App) SecondCopyInfo {
 	a.secondCopy.mu.Lock()
 	defer a.secondCopy.mu.Unlock()
 	info.SameDisk = info.Folder != "" && a.secondCopy.sameDisk
-	info.Running = info.Folder != "" && (a.secondCopy.running.Load() || len(a.secondCopy.wake) > 0)
-	info.Checking = info.Folder != "" && a.secondCopy.checking.Load()
+	info.Running = info.Folder != "" && (a.secondCopy.copying() || len(a.secondCopy.wake) > 0)
+	info.Checking = info.Folder != "" && a.secondCopy.rereading()
 	return info
 }
 
@@ -401,5 +400,6 @@ func (a *App) saveSecondCopy(folder *string, marked, sameDisk bool, by *User) er
 	}
 	sc.sameDisk = sameDisk
 	a.backupStatus.forget(secondCopyBackups)
+	a.spaceMeasured(secondCopyBackups, nil)
 	return nil
 }
