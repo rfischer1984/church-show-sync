@@ -33,10 +33,10 @@ Church Show only connects over HTTPS. `compose.yaml` includes [Caddy](https://ca
 
 1. Make a folder named `church-show-sync` and open a terminal in it.
 
-2. Download [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) into the folder:
+2. Download [compose.yaml](https://raw.githubusercontent.com/rfischer1984/church-show-sync/main/compose.yaml) into the folder. If your browser shows it as text, save the page as `compose.yaml`.
 
    ```sh
-   curl -fLO https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml
+   curl -fLO https://raw.githubusercontent.com/rfischer1984/church-show-sync/main/compose.yaml
    ```
 
 3. Make a file named `.env` in the same folder with this line. Use your own address.
@@ -158,7 +158,7 @@ Those versions were built from source. To switch to the published image and keep
 
 1. Make a backup.
 2. Rename the old `compose.yaml` to `compose-old.yaml`, and keep the project's other files.
-3. Download the new [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) into **the same folder**. If you changed the old file, make the same changes in the new one.
+3. Download the new [compose.yaml](https://raw.githubusercontent.com/rfischer1984/church-show-sync/main/compose.yaml) into **the same folder**. If you changed the old file, make the same changes in the new one.
 4. Run `docker compose pull`, and then `docker compose up -d`.
 
 To go back, delete the new `compose.yaml`, rename `compose-old.yaml` to `compose.yaml`, and run `docker compose up -d --build`. Your data stays in place.
