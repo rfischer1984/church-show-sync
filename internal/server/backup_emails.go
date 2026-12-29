@@ -183,7 +183,8 @@ func (e *emailer) tested(db *DB, to string, err error) {
 
 // ------------------------------------------------------------------ the loop
 
-// BackupEmails sends the emails until stop is closed. It looks when something changed, and once a
+// BackupEmails sends the emails until stop is closed. An email that's being sent then is finished
+// and saved first, and serve waits a little for that. It looks when something changed, and once a
 // minute for the reminders, the retries and what `suite-sync backup` saved.
 func BackupEmails(a *App, stop <-chan struct{}) {
 	a.emails.mu.Lock()

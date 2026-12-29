@@ -356,6 +356,10 @@ func health(config *server.Config) error {
 	return errors.New("the server answered, but not with ok")
 }
 
+// emailEndTime is how long stopping waits for an email that's being sent, so that it's saved as sent
+// and doesn't go out again after the next start. Docker ends a server that takes 10 seconds to stop.
+const emailEndTime = 5 * time.Second
+
 func serve(config *server.Config) error {
 	a, err := server.StartApp(config)
 	if err != nil {
@@ -364,7 +368,11 @@ func serve(config *server.Config) error {
 	stop := make(chan struct{})
 	go server.Nightly(a, stop)
 	go server.SecondCopies(a, stop)
-	go server.BackupEmails(a, stop)
+	emails := make(chan struct{})
+	go func() {
+		defer close(emails)
+		server.BackupEmails(a, stop)
+	}()
 	go server.MaintainTemplates(a, stop)
 	go server.UpdateChecks(a, stop)
 	ln, err := net.Listen("tcp", config.Addr)
@@ -394,8 +402,13 @@ func serve(config *server.Config) error {
 	case <-ctx.Done():
 	}
 	close(stop)
+	late := time.After(emailEndTime)
 	a.Signals.Stop()
 	_ = srv.Shutdown(context.Background())
 	local.Wait()
+	select {
+	case <-emails:
+	case <-late:
+	}
 	return a.DB.Close()
 }

@@ -13,6 +13,9 @@ New:
 Improved:
 - A sign-in request that never finishes is ended after 30 seconds.
 
+Fixed:
+- A server that was stopped right after it sent an email about backups could send the same email again after the next start.
+
 ## 0.25.1a
 
 Servers on 0.25.0a can't tell you about this version. Update them once by hand, as the README says.

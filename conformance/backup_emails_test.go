@@ -137,6 +137,49 @@ func TestLostFilesAreInOneEmail(t *testing.T) {
 	eq(t, box.waitFor(2)[1], "admin@x.org: 1 uploaded file is lost")
 }
 
+// lostFile makes the server email about a Lost File, and waits until the mail server has the email.
+func (s *setSetup) lostFile(box *mailbox) {
+	s.t.Helper()
+	s.saveEmail(box.settings(nil))
+	s.backupsWhen("the first check", checked)
+	_, hash := s.upload(s.pat, []byte("one"))
+	s.remove(s.liveFile(hash))
+	s.backUp()
+	eq(s.t, box.waitFor(1), []string{"admin@x.org: 1 uploaded file is lost"})
+}
+
+func TestStoppingRemembersTheEmailThatWasJustSent(t *testing.T) {
+	for name, set := range map[string]func(*mailbox){
+		"a slow answer":  func(b *mailbox) { b.slow = 2 * time.Second },
+		"a slow goodbye": func(b *mailbox) { b.slowBye = 20 * time.Second },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := setNew(t)
+			box := newMailbox(t, set)
+			s.lostFile(box)
+			s.restart()
+			expect(t, s.testEmail(), 200, "test email")
+			eq(t, box.waitFor(2)[1], "admin@x.org: Test email from Church Show Sync", "the first email isn't sent again")
+		})
+	}
+}
+
+// The server can't know whether that email arrived, so it sends it again.
+func TestStoppingDoesntWaitForADeadMailServer(t *testing.T) {
+	t.Parallel()
+	s := setNew(t)
+	box := newMailbox(t, func(b *mailbox) { b.slow = time.Minute })
+	s.lostFile(box)
+	start := time.Now()
+	s.stop()
+	if d := time.Since(start); d > 7*time.Second {
+		t.Fatalf("stopping took %v", d)
+	}
+	s.start()
+	eq(t, box.waitFor(2)[1], "admin@x.org: 1 uploaded file is lost")
+}
+
 func TestLowDiskSpaceIsEmailed(t *testing.T) {
 	s := setNew(t)
 	box := newMailbox(t, nil)
