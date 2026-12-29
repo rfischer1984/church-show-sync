@@ -62,7 +62,11 @@ say "A new server"
 start "$image" "$run-new"
 new_version=$(curl -fsS "$site/health" | jq -er .version)
 [ -z "${EXPECT_VERSION:-}" ] || [ "$new_version" = "$EXPECT_VERSION" ] || fail "it says version $new_version"
-add_admin
+
+say "Making the first admin with the Setup Code from the log"
+setup_code=$(docker logs "$run" 2>&1 | grep -oE '([0-9A-Z]{4}-){2}[0-9A-Z]{4}' | tail -1)
+post /v1/setup none "$(jq -n --arg p "$password" --arg c "$setup_code" '{name: "Pat Lee", email: "pat@example.org", password: $p, code: $c}')" > /dev/null
+curl -fsS "$site/v1/setup" | jq -e '.needed == false' > /dev/null || fail "setup is still open"
 token=$(sign_in)
 upload "$token"
 fetch /v1/admin/backups "$token" > /dev/null

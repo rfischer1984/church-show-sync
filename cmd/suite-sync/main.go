@@ -372,6 +372,9 @@ func serve(config *server.Config) error {
 	}
 	slog.Info(fmt.Sprintf("Church Show Sync %s listening on %s", server.VersionString, config.Addr))
 	server.PruneSafetyCopies(a)
+	if err := server.OfferSetup(a); err != nil {
+		return err
+	}
 	srv := &http.Server{Handler: server.Router(a), ErrorLog: nil}
 	// Ctrl-C, or `docker stop` (SIGTERM).
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

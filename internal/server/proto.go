@@ -30,6 +30,20 @@ type LoginResponse struct {
 	User     User   `json:"user"`
 }
 
+// SetupNeeded is whether the server still has no accounts. Anyone can ask, so it says no more.
+type SetupNeeded struct {
+	Needed bool `json:"needed"`
+}
+
+// SetupRequest makes the first admin. The answer is a LoginResponse.
+type SetupRequest struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	// The Setup Code from the server's log.
+	Code string `json:"code"`
+}
+
 type Device struct {
 	ID       ID     `json:"id"`
 	App      Name   `json:"app"`

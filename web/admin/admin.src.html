@@ -35,6 +35,34 @@
   </section>
 </main>
 
+<main class="signin" id="setup" hidden>
+  <section class="signin-card" aria-labelledby="setup-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="setup-title">Set up this server</h1>
+    <p class="who">This server has no accounts yet. Make the first admin account to start using it.</p>
+    <div class="warning">
+      <p class="row"><svg data-icon="alert"></svg><b>Expected your church's data here?</b></p>
+      <p>Stop and check your setup. Docker starts an empty server when the setup file is moved to a folder with another name. Move it back, or give the folder its old name, then start the server again.</p>
+    </div>
+    <form id="setup-form">
+      <label for="setup-name">Your name</label>
+      <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
+      <label for="setup-email">Email</label>
+      <input id="setup-email" type="email" autocomplete="username" required>
+      <label for="setup-password">Password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="setup-password-help">
+      <small class="help" id="setup-password-help">10 to 200 characters.</small>
+      <label for="setup-repeat">Password again</label>
+      <input id="setup-repeat" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <label for="setup-code">Setup Code</label>
+      <input class="secret" id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="setup-code-help">
+      <small class="help" id="setup-code-help">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</small>
+      <button class="primary wide" type="submit" id="setup-btn">Create Admin Account</button>
+    </form>
+    <div class="msg err" id="setup-msg" role="alert"></div>
+  </section>
+</main>
+
 <div id="shell" hidden>
   <header class="topbar">
     <button type="button" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="rail"><svg data-icon="menu"></svg></button>
