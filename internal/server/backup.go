@@ -14,6 +14,7 @@ package server
 // put in place by one rename the next time the server starts.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -70,8 +71,8 @@ func runBackup(a *App, k *backupKind) (string, error) {
 	defer a.backingUp.Store(false)
 	keep := k.keep(a)
 	dir := a.Config.BackupDir
-	a.backupFolders.Lock()
-	defer a.backupFolders.Unlock()
+	a.mainFolder.Lock()
+	defer a.mainFolder.Unlock()
 	dest, made, review, err := makeBackup(a, k, dir, a.BackupStatus(mainBackups).doubtful())
 	if err != nil {
 		a.backupFailed(mainBackups, err)
@@ -84,6 +85,7 @@ func runBackup(a *App, k *backupKind) (string, error) {
 	if err := prune(dir, k, keep); err != nil {
 		slog.Error("backup saved, but removing older backups failed: "+err.Error(), slog.String("backup", dest))
 	}
+	a.secondCopy.due()
 	return dest, nil
 }
 
@@ -217,9 +219,11 @@ func prune(dir string, k *backupKind, keep int) error {
 // it starts rereading the backed-up files, beside the hourly checks because that can take longer
 // than an hour. Runs until stop is closed.
 func Nightly(a *App, stop <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	for {
 		guarded("nightly backup", func() { nightlyOnce(a) })
-		go guarded("weekly check", func() { weeklyOnce(a, stop) })
+		go guarded("weekly check", func() { weeklyOnce(ctx, a) })
 		select {
 		case <-stop:
 			return
@@ -311,6 +315,9 @@ func applyPendingRestore(config *Config) error {
 	}
 	if len(dropped) > 0 {
 		slog.Warn("restore: these releases were in the backup but stay unpublished: " + strings.Join(dropped, ", "))
+	}
+	if err := dbKeepServerID(staged, config.DBPath()); err != nil {
+		return err
 	}
 	if err := dbRetire(config.DBPath(), filepath.Join(config.Data, fmt.Sprintf("before-restore-%d", now()))); err != nil {
 		return err

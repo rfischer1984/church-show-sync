@@ -65,10 +65,20 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
   return res;
 }
 
+/** A failed answer: the server's words for it and the HTTP status. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** The server's `{"error"}` text for a failed answer. */
-function failure(res: Response, data: unknown): Error {
+function failure(res: Response, data: unknown): ApiError {
   const error = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : '';
-  return new Error(error || 'The server answered ' + res.status + '.');
+  return new ApiError(error || 'The server answered ' + res.status + '.', res.status);
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown, readResult = true): Promise<T> {

@@ -7,6 +7,7 @@ package server
 // upload carries on after one) until the last piece arrives.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -262,7 +263,12 @@ func (b *Blobs) look(f storedFile, reread bool) (fileState, error) {
 	case !reread:
 		return fileGood, nil
 	}
-	sum, err := sumFile(b.Path(f.hash), nil)
+	in, err := os.Open(b.Path(f.hash))
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	sum, err := sumOf(in)
 	switch {
 	case errors.Is(err, errUnreadable):
 		return fileDamaged, nil
@@ -277,35 +283,36 @@ func (b *Blobs) look(f storedFile, reread bool) (fileState, error) {
 // errUnreadable: a file opened, but reading its contents failed, as on a bad part of a disk.
 var errUnreadable = errors.New("couldn't read the file")
 
-// sumFile is the SHA-256 of a file's contents. Closing stop ends it early with errStopped.
-func sumFile(path string, stop <-chan struct{}) (BlobHash, error) {
-	f, err := os.Open(path)
+// sumOf is the SHA-256 of a file's contents.
+func sumOf(in io.Reader) (BlobHash, error) { return copySum(io.Discard, in) }
+
+// copySum copies in to out and gives the SHA-256 of what it copied. A read that fails part-way
+// is errUnreadable.
+func copySum(out io.Writer, in io.Reader) (BlobHash, error) {
+	h := sha256.New()
+	got, err := copyAtMost(io.MultiWriter(out, h), in, math.MaxUint64)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	for {
-		if stopped(stop) {
-			return "", errStopped
-		}
-		n, err := f.Read(buf)
-		h.Write(buf[:n])
-		if err == io.EOF {
-			return BlobHash(hex.EncodeToString(h.Sum(nil))), nil
-		}
-		if err != nil {
-			return "", fmt.Errorf("%w: %w", errUnreadable, err)
-		}
+	if got.read != nil {
+		return "", fmt.Errorf("%w: %w", errUnreadable, got.read)
 	}
+	return BlobHash(hex.EncodeToString(h.Sum(nil))), nil
 }
 
-// reread reads every stored file and sorts them into those that match their hash and those that
-// don't. between runs before each file.
-func (b *Blobs) reread(stop <-chan struct{}, between func()) (good, damaged hashSet, err error) {
+// rereadFiles reads every file in a folder of stored files and sorts them into those that match
+// their hash and those that don't. between runs before each file. It ends early with ctx.
+func rereadFiles(ctx context.Context, folder fs.FS, between func()) (good, damaged hashSet, err error) {
 	good, damaged = hashSet{}, hashSet{}
-	shards, err := os.ReadDir(b.root)
+	sum := func(path string) (BlobHash, error) {
+		f, err := folder.Open(path)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		return sumOf(untilDone{ctx, f})
+	}
+	shards, err := fs.ReadDir(folder, ".")
 	if errors.Is(err, fs.ErrNotExist) {
 		return good, damaged, nil
 	}
@@ -316,7 +323,7 @@ func (b *Blobs) reread(stop <-chan struct{}, between func()) (good, damaged hash
 		if !shard.IsDir() {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(b.root, shard.Name()))
+		files, err := fs.ReadDir(folder, shard.Name())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -326,12 +333,12 @@ func (b *Blobs) reread(stop <-chan struct{}, between func()) (good, damaged hash
 				continue
 			}
 			between()
-			sum, err := sumFile(b.Path(hash), stop)
+			got, err := sum(shard.Name() + "/" + f.Name())
 			switch {
-			case errors.Is(err, errStopped):
-				return nil, nil, err
+			case ctx.Err() != nil:
+				return nil, nil, ctx.Err()
 			case errors.Is(err, fs.ErrNotExist):
-			case err != nil || sum != hash:
+			case err != nil || got != hash:
 				damaged[hash] = true
 			default:
 				good[hash] = true
@@ -415,7 +422,7 @@ var errDamagedSource = errors.New("the file is damaged")
 // (errDamagedSource).
 func copyIntoPlace(src, to string, want BlobHash) error {
 	part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
-	sum, err := copySum(src, part, true)
+	sum, err := copyFileSum(src, part, true)
 	if want != "" && (errors.Is(err, errUnreadable) || err == nil && sum != want) {
 		_ = os.Remove(part)
 		return errDamagedSource
@@ -467,37 +474,36 @@ func copyMissing(from, dest string) error {
 // copyFile copies a file's bytes; durable also syncs the copy to disk (plain is
 // std::fs::copy).
 func copyFile(src, dst string, durable bool) error {
-	_, err := copySum(src, dst, durable)
+	_, err := copyFileSum(src, dst, durable)
 	return err
 }
 
-// copySum is copyFile, and gives the SHA-256 of what it copied. A read that fails part-way is
-// errUnreadable.
-func copySum(src, dst string, durable bool) (BlobHash, error) {
+// copyFileSum is copyFile, and gives the SHA-256 of what it copied (copySum).
+func copyFileSum(src, dst string, durable bool) (BlobHash, error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
+	return writeSum(in, dst, durable)
+}
+
+func writeSum(in io.Reader, dst string, durable bool) (BlobHash, error) {
 	out, err := os.Create(dst)
 	if err != nil {
 		return "", err
 	}
 	defer out.Close()
-	h := sha256.New()
-	got, err := copyAtMost(io.MultiWriter(out, h), in, math.MaxUint64)
+	sum, err := copySum(out, in)
 	if err != nil {
 		return "", err
-	}
-	if got.read != nil {
-		return "", fmt.Errorf("%w: %w", errUnreadable, got.read)
 	}
 	if durable {
 		if err := out.Sync(); err != nil {
 			return "", err
 		}
 	}
-	return BlobHash(hex.EncodeToString(h.Sum(nil))), out.Close()
+	return sum, out.Close()
 }
 
 // copied is how a copyAtMost went.

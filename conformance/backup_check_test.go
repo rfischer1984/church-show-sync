@@ -38,7 +38,7 @@ func (s *setSetup) holds(path, text string) {
 	}
 }
 
-func (s *setSetup) backUpNow() any {
+func (s *setSetup) backUp() any {
 	s.t.Helper()
 	r := s.call("POST", backupsURL, s.adminPage, nil)
 	expect(s.t, r, 200, "Back Up Now")
@@ -58,7 +58,7 @@ func (s *setSetup) backedUp(files ...string) (hashes []string) {
 		eq(s.t, code, 201)
 		hashes = append(hashes, hash)
 	}
-	s.backUpNow()
+	s.backUp()
 	return hashes
 }
 
@@ -80,11 +80,11 @@ func TestLostFileIsListedAndBackupsGoOn(t *testing.T) {
 	_, hash := s.upload(s.pat, []byte("a picture"))
 	eq(t, get(s.push(s.pat, shFolder("op-folder-1", "folder-1", s.personal(s.pat), 0, "Private name", hash)), "status"), "ok")
 	lost := func(damaged bool) any {
-		return []any{M{"hash": hash, "size": 9, "name": "", "where": "Media folder in Pat Lee's library", "damaged": damaged}}
+		return []any{M{"hash": hash, "size": 9, "name": "", "where": "Media folder in Pat Lee's library", "damaged": damaged, "searching": false}}
 	}
 	for _, c := range []struct{ what, live string }{{"a wrong size", "a pic"}, {"other contents", "a pictuRe"}} {
 		s.write(s.liveFile(hash), c.live)
-		v := s.backUpNow()
+		v := s.backUp()
 		eq(t, s.status(v, "lost"), lost(true), c.what)
 		eq(t, s.status(v, "failure"), nil)
 		s.holds(s.liveFile(hash), c.live)
@@ -93,7 +93,7 @@ func TestLostFileIsListedAndBackupsGoOn(t *testing.T) {
 		}
 	}
 	s.remove(s.liveFile(hash))
-	v := s.backUpNow()
+	v := s.backUp()
 	eq(t, s.status(v, "lost"), lost(false), "gone")
 	eq(t, get(v, "files", 0, "check"), "good", "only a Lost File may be missing from a backup")
 
@@ -101,7 +101,7 @@ func TestLostFileIsListedAndBackupsGoOn(t *testing.T) {
 	s.restart()
 	eq(t, s.status(s.backups(), "lost"), lost(false))
 	s.upload(s.pat, []byte("a picture"))
-	eq(t, s.status(s.backUpNow(), "lost"), []any{})
+	eq(t, s.status(s.backUp(), "lost"), []any{})
 	s.holds(s.backupFile(hash), "a picture")
 }
 
@@ -109,11 +109,11 @@ func TestFileOnlyInTheBackupIsListed(t *testing.T) {
 	s := setNew(t)
 	hash := s.backedUp("a picture")[0]
 	s.remove(s.liveFile(hash))
-	v := s.backUpNow()
+	v := s.backUp()
 	eq(t, s.status(v, "lost"), []any{})
-	eq(t, s.status(v, "backup_only"), []any{M{"hash": hash, "size": 9, "name": "", "where": "Not in use now. Uploaded by Pat Lee", "damaged": false}})
+	eq(t, s.status(v, "backup_only"), []any{M{"hash": hash, "size": 9, "name": "", "where": "Not in use now. Uploaded by Pat Lee", "damaged": false, "searching": false}})
 	s.write(s.liveFile(hash), "a picture")
-	eq(t, s.status(s.backUpNow(), "backup_only"), []any{})
+	eq(t, s.status(s.backUp(), "backup_only"), []any{})
 }
 
 func TestLostFileInAShowOrReleaseIsNamed(t *testing.T) {
@@ -132,7 +132,7 @@ func TestLostFileInAShowOrReleaseIsNamed(t *testing.T) {
 	s.remove(s.liveFile(hexSha([]byte("a build"))))
 	s.firstBackup()
 	names := map[any]any{}
-	for _, f := range arr(s.status(s.backUpNow(), "lost")) {
+	for _, f := range arr(s.status(s.backUp(), "lost")) {
 		names[get(f, "name")] = get(f, "where")
 	}
 	if len(names) != 2 || names["intro.mp4"] != "Sunday Morning (Worship)" || names["build.dmg"] != "Church Show 1.2.3 (release)" {
@@ -169,11 +169,11 @@ func TestWeeklyCheckRepairsFromGoodLiveFilesOnly(t *testing.T) {
 		}
 	}
 	verify(v)
-	verify(s.backUpNow()) // the sizes look right, but the warning lasts
+	verify(s.backUp()) // the sizes look right, but the warning lasts
 
 	// A good live file again: the next backup takes it, though the damaged one's size is right.
 	s.write(s.liveFile(both), "both damaged!!")
-	eq(t, s.status(s.backUpNow(), "lost"), []any{})
+	eq(t, s.status(s.backUp(), "lost"), []any{})
 	s.holds(s.backupFile(both), "both damaged!!")
 }
 
@@ -205,7 +205,7 @@ func TestDamagedBackupFileThatCantBeReplacedIsAFailure(t *testing.T) {
 	eq(t, get(v, "files", 0, "check"), "not_checked")
 	expect(t, s.call("POST", backupsURL, s.adminPage, nil), 500, "the file is still damaged")
 	unblock()
-	eq(t, s.status(s.backUpNow(), "failure"), nil)
+	eq(t, s.status(s.backUp(), "failure"), nil)
 	s.holds(s.backupFile(hash), "a picture")
 }
 
@@ -234,7 +234,7 @@ func TestSyncingAndBackupsGoOnDuringTheCheck(t *testing.T) {
 	code, _ := s.upload(s.pat, []byte("another picture"))
 	eq(t, code, 201)
 	eq(t, get(s.push(s.pat, song("op-song-1", "song-1", s.personal(s.pat), 0, "Amazing Grace")), "status"), "ok")
-	eq(t, get(s.backUpNow(), "files", 0, "check"), "good")
+	eq(t, get(s.backUp(), "files", 0, "check"), "good")
 	if took := time.Since(began); took > 5*time.Second {
 		t.Fatalf("syncing and backing up waited %s for the check", took)
 	}

@@ -4,6 +4,7 @@ package server
 // reach by waiting a day.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -296,9 +297,9 @@ func TestBackupFilesAreRereadEveryWeek(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	stop := make(chan struct{})
+	ctx := context.Background()
 	nightlyOnce(a)
-	weeklyOnce(a, stop)
+	weeklyOnce(ctx, a)
 	first := a.BackupStatus(mainBackups).LastCheck
 	if first == nil {
 		t.Fatal("the first check runs with the first nightly one")
@@ -331,12 +332,12 @@ func TestBackupFilesAreRereadEveryWeek(t *testing.T) {
 		}
 	}
 	age(6)
-	weeklyOnce(a, stop)
+	weeklyOnce(ctx, a)
 	if reads() == text {
 		t.Fatal("six days later no check is due")
 	}
 	age(7)
-	weeklyOnce(a, stop)
+	weeklyOnce(ctx, a)
 	if reads() != text {
 		t.Fatal("a week later the check replaces the damaged file")
 	}

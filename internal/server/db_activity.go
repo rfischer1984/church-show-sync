@@ -105,6 +105,8 @@ type activityDetail struct {
 	Bytes int64  `json:"bytes,omitempty"`
 	// Why a backup failed.
 	Reason string `json:"reason,omitempty"`
+	// Which backups started failing or work again (missing on older events: the main ones).
+	Place backupPlace `json:"place,omitempty"`
 	// Stop Sharing: the shared space and the folders' names.
 	Space   ID       `json:"space,omitempty"`
 	Folders []string `json:"folders,omitempty"`

@@ -7,6 +7,7 @@ import { adminAction, api, downloadFile, errorText, load, me, newest } from './a
 import { openDialog } from './dialog.js';
 import { resetEmail, showEmail } from './email.js';
 import { bytes, count, when } from './format.js';
+import { resetSecondCopy, showSecondCopy } from './second-copy.js';
 import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
 import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage, TroubledFile } from './types.js';
 
@@ -149,6 +150,7 @@ function showBackups(info: BackupsInfo): void {
     ...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost),
     ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts the missing ones back. It also puts every library back to how it was when that backup was made.', status.backup_only),
   );
+  showSecondCopy(info);
   $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
   $('backup-list').replaceChildren(info.files.length
     ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -170,7 +172,7 @@ function troubledFiles(title: string, help: string, files: TroubledFile[]): Node
     h('p', { className: 'muted', text: help }),
     table(['File', 'Used in', 'Size', 'On the server'], files.slice(0, FILES_SHOWN).map(file => [
       h('span', { className: 'backup-name' }, file.name || 'No name to show', h('div', { className: 'who', text: file.hash })),
-      file.where || 'Not known', bytes(file.size), file.damaged ? 'Damaged' : 'Missing',
+      file.where || 'Not known', bytes(file.size), (file.damaged ? 'Damaged' : 'Missing') + (file.searching ? ', looking in the Second Copy' : ''),
     ])),
     more > 0 && h('p', { className: 'muted', text: 'And ' + count(more, 'more file', 'more files') + '.' }),
   ].filter(node => node !== false);
@@ -232,6 +234,7 @@ export function resetSettings(): void {
     $<HTMLButtonElement>(c.save).disabled = true;
   }
   resetEmail();
+  resetSecondCopy();
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();

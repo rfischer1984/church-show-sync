@@ -5,11 +5,15 @@ package server
 //
 // The rereading can take hours, so it holds no lock: computers keep syncing, and a backup that
 // starts goes first. Only the short steps that write (one repair at a time, and the summing up)
-// take backupFolders, the lock a backup holds. Nothing is saved until the end, so a check the
+// take mainFolder, the lock a backup holds. Nothing is saved until the end, so a check the
 // server stopped during starts again. Nothing here writes to the live data.
+//
+// The Second Copy's folder has its own check (second_copy_check.go), run by the job that writes
+// to it, so a slow or unplugged drive never holds this one up.
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -33,16 +37,9 @@ const (
 	backupNotChecked = "not_checked"
 )
 
-// errStopped: the server is stopping.
-var errStopped = errors.New("the server is stopping")
-
-func stopped(stop <-chan struct{}) bool {
-	select {
-	case <-stop:
-		return true
-	default:
-		return false
-	}
+// checkIsOld: the last weekly check is a week old, or there was none.
+func (s BackupStatus) checkIsOld() bool {
+	return s.LastCheck == nil || time.Since(time.Unix(*s.LastCheck, 0)) >= checkEvery
 }
 
 // allSnapshots is every backup in the folder, of every kind, oldest first.
@@ -58,13 +55,13 @@ func allSnapshots(dir string) []snapshot {
 // weeklyCheckDue: the last check is a week old, there was none, or a backup is Not Checked.
 // While backups fail there's no check: the failure is what needs fixing first, and a check
 // that can't write its repairs would start over every hour.
-func weeklyCheckDue(a *App, place backupPlace, dir string) bool {
-	all := allSnapshots(dir)
-	s := a.BackupStatus(place)
+func weeklyCheckDue(a *App) bool {
+	all := allSnapshots(a.Config.BackupDir)
+	s := a.BackupStatus(mainBackups)
 	if len(all) == 0 || s.Failure != nil {
 		return false
 	}
-	if s.LastCheck == nil || time.Since(time.Unix(*s.LastCheck, 0)) >= checkEvery {
+	if s.checkIsOld() {
 		return true
 	}
 	return slices.ContainsFunc(all, func(b snapshot) bool {
@@ -74,13 +71,13 @@ func weeklyCheckDue(a *App, place backupPlace, dir string) bool {
 
 // weeklyOnce does the weekly check if it's due. One at a time: an hourly check that finds one
 // still running leaves it be.
-func weeklyOnce(a *App, stop <-chan struct{}) {
-	if stopped(stop) || !weeklyCheckDue(a, mainBackups, a.Config.BackupDir) || !a.checking.CompareAndSwap(false, true) {
+func weeklyOnce(ctx context.Context, a *App) {
+	if ctx.Err() != nil || !weeklyCheckDue(a) || !a.checking.CompareAndSwap(false, true) {
 		return
 	}
 	defer a.checking.Store(false)
-	switch err := rereadBackups(a, mainBackups, a.Config.BackupDir, stop); {
-	case errors.Is(err, errStopped):
+	switch err := rereadBackups(ctx, a); {
+	case ctx.Err() != nil:
 		slog.Info("the weekly check of the backups stopped with the server and will start again")
 	case err != nil:
 		slog.Error("the weekly check of the backups failed: " + err.Error())
@@ -89,10 +86,12 @@ func weeklyOnce(a *App, stop <-chan struct{}) {
 	}
 }
 
-// rereadBackups is the weekly check of one place: rereads every file in dir, replaces damaged
-// and missing ones from good live files, checks every backup's database copy, and notes what it
-// found. A file that can't be replaced counts as a failure to back up.
-func rereadBackups(a *App, place backupPlace, dir string, stop <-chan struct{}) error {
+// rereadBackups is the weekly check of the main backup folder: rereads every file, replaces
+// damaged and missing ones from good live files, checks every backup's database copy, and notes
+// what it found. The Second Copy's job looks for the ones with no good live file (rescueLost). A
+// file that can't be written counts as a failure to back up.
+func rereadBackups(ctx context.Context, a *App) error {
+	dir := a.Config.BackupDir
 	folder, err := os.Stat(dir)
 	if err != nil {
 		return err
@@ -100,8 +99,8 @@ func rereadBackups(a *App, place backupPlace, dir string, stop <-chan struct{}) 
 	// writing runs f while no backup is running, unless dir is no longer the same folder: a
 	// drive unplugged since then leaves an empty one, which must not be filled.
 	writing := func(f func() error) error {
-		a.backupFolders.Lock()
-		defer a.backupFolders.Unlock()
+		a.mainFolder.Lock()
+		defer a.mainFolder.Unlock()
 		if is, err := os.Stat(dir); err != nil {
 			return err
 		} else if !os.SameFile(folder, is) {
@@ -110,7 +109,7 @@ func rereadBackups(a *App, place backupPlace, dir string, stop <-chan struct{}) 
 		return f()
 	}
 	blobs := &Blobs{root: filepath.Join(dir, "blobs")}
-	good, damaged, err := blobs.reread(stop, func() { a.backupFolders.Lock(); a.backupFolders.Unlock() })
+	good, damaged, err := rereadFiles(ctx, os.DirFS(blobs.root), func() { a.mainFolder.Lock(); a.mainFolder.Unlock() })
 	if err != nil {
 		return err
 	}
@@ -132,8 +131,8 @@ func rereadBackups(a *App, place backupPlace, dir string, stop <-chan struct{}) 
 		}
 		checked[name] = backupGood
 		for _, f := range files {
-			if stopped(stop) {
-				return errStopped
+			if err := ctx.Err(); err != nil {
+				return err
 			}
 			if !good[f.hash] && !tried[f.hash] {
 				tried[f.hash] = true
@@ -158,13 +157,13 @@ func rereadBackups(a *App, place backupPlace, dir string, stop <-chan struct{}) 
 		}
 	}
 
-	return writing(func() error { return sumUpCheck(a, place, dir, blobs, checked, damaged, cantWrite) })
+	return writing(func() error { return sumUpCheck(a, dir, blobs, checked, damaged, cantWrite) })
 }
 
 // sumUpCheck notes what a weekly check found. A backup may have been made since the check began,
-// so it goes by the newest good one there is now. The caller holds backupFolders.
-func sumUpCheck(a *App, place backupPlace, dir string, blobs *Blobs, checked map[string]string, damaged hashSet, cantWrite error) error {
-	before := a.BackupStatus(place)
+// so it goes by the newest good one there is now. The caller holds mainFolder.
+func sumUpCheck(a *App, dir string, blobs *Blobs, checked map[string]string, damaged hashSet, cantWrite error) error {
+	before := a.BackupStatus(mainBackups)
 	var newest string
 	now := map[string]string{}
 	for _, b := range allSnapshots(dir) {
@@ -191,10 +190,11 @@ func sumUpCheck(a *App, place backupPlace, dir string, blobs *Blobs, checked map
 		}
 		cantWrite = cmp.Or(cantWrite, err)
 	}
-	a.backupsChecked(place, now, doubtful, review)
+	a.backupsChecked(mainBackups, now, doubtful, review)
 	if cantWrite != nil {
-		a.backupFailed(place, cantWrite)
+		a.backupFailed(mainBackups, cantWrite)
 	}
+	a.secondCopy.due() // it looks for what's lost here
 	return cantWrite
 }
 

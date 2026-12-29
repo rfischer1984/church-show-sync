@@ -51,7 +51,7 @@ async function loadCounts(current: Current): Promise<void> {
   stat('teams', String(teams.teams.length), '');
 }
 
-/** Shows the warnings only while backups are failing, or files are lost or damaged. */
+/** Shows the warnings only while backups or the Second Copy are failing, or files are lost or damaged. */
 async function loadBackupWarning(current: Current): Promise<void> {
   const info = await api<BackupsInfo>('GET', '/v1/admin/backups');
   if (!current()) return;
@@ -62,6 +62,10 @@ async function loadBackupWarning(current: Current): Promise<void> {
   const troubles = fileTroubles(info);
   $('files-flag').hidden = !troubles.length;
   $('files-flag-text').replaceChildren(...troubles.map(text => h('p', { text })));
+  const copy = info.status.second_copy;
+  $('copy-flag').hidden = !copy.failure;
+  $('copy-flag-text').textContent = failingWords(copy) + ' Last good Second Copy: ' + lastGood(copy, false) + '.';
+  $('copy-flag-reason').textContent = failureReason(copy);
 }
 
 onReleases(list => {
@@ -80,5 +84,6 @@ export function resetDashboard(): void {
   for (const name of ['accounts', 'online', 'teams', 'updates']) stat(name, '…');
   $('backup-flag').hidden = true;
   $('files-flag').hidden = true;
+  $('copy-flag').hidden = true;
   dashSay('');
 }
