@@ -47,3 +47,15 @@ _Avoid_: Missing file, orphan
 **Setup Code**:
 A one-time code in the server's log that proves the person making the first admin account runs the server.
 _Avoid_: Token, PIN
+
+**Local Connection**:
+An encrypted connection between a computer and the server on the same network, without a web address.
+_Avoid_: LAN mode, direct connection
+
+**Server Code**:
+A short code that shows a computer is talking to the right server. It stays the same for the life of the server.
+_Avoid_: Fingerprint, PIN
+
+**Web Address**:
+The address a server has on the internet, starting with https://.
+_Avoid_: Public URL, domain
