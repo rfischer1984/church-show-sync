@@ -260,6 +260,7 @@ progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accen
 .check { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; }
 button.link { padding: 2px 0; border: 0; background: none; color: var(--accent2); font-size: 14px; text-decoration: underline; white-space: normal; text-align: left; }
 button.link:hover:not(:disabled) { background: none; color: var(--accent-hover); }
+.server-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: clamp(24px, 7.4vw, 40px); font-weight: 700; line-height: 1.3; letter-spacing: .06em; white-space: nowrap; }
 #backup-list td:last-child { text-align: right; }
 #troubled-files td { white-space: normal; }
 #troubled-files .who, #safety-list .who { overflow-wrap: anywhere; }
@@ -309,6 +310,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); m
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 14px 0 18px; }
 .facts dt { color: var(--dim); font-size: 14px; }
 .facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.facts dd small { font-weight: 400; }
 .narrow { max-width: 440px; }
 .narrow button { margin-top: 20px; }
 
@@ -970,6 +972,48 @@ dialog p { margin: 6px 0; }
           </div>
         </fieldset>
         <div class="msg" id="email-msg" role="status"></div>
+      </article>
+      <article class="card" aria-labelledby="local-title">
+        <h2 id="local-title" tabindex="-1">Local Connections</h2>
+        <p class="muted">Computers on your network can connect straight to this server. The connection is encrypted and needs no web address. They need Church Show 0.91.0 or newer.</p>
+        <div class="warning" id="local-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Local Connections don't work</b></p>
+          <p id="local-problem"></p>
+          <p>The server keeps trying. Until it works, computers can only use the Web Address.</p>
+        </div>
+        <div id="local-code-box" hidden>
+          <h3>Server Code</h3>
+          <p class="server-code" id="local-code" role="img"></p>
+          <p class="muted">Church Show shows a code the first time a computer connects. If it isn't this one, don't sign in there.</p>
+        </div>
+        <dl class="facts" id="local-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="local-fields" aria-labelledby="local-title">
+          <div class="setting">
+            <label class="check"><input id="local-on" type="checkbox" aria-describedby="local-on-help local-on-source"> Accept Local Connections</label>
+            <small class="help" id="local-on-help">If you turn this off, computers stop connecting right away. Files already on their way get up to 5 minutes to finish.</small>
+            <div class="source" id="local-on-source"></div>
+          </div>
+          <div class="setting">
+            <label class="check"><input id="local-announce" type="checkbox" aria-describedby="local-announce-help"> Announce this server on the network</label>
+            <small class="help" id="local-announce-help">Church Show then lists the server by its name. Anyone on the network can see the name. The announcement doesn't leave a Docker container and doesn't reach other networks. In those cases, people type the server's local address.</small>
+          </div>
+          <div class="setting narrow">
+            <label for="local-name">Server's name</label>
+            <input id="local-name" type="text" autocomplete="off" maxlength="100" aria-describedby="local-name-help">
+            <small class="help" id="local-name-help">Use a name people know, such as your church's.</small>
+          </div>
+          <div class="setting">
+            <div class="narrow">
+              <label for="local-web">Web Address</label>
+              <input id="local-web" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="300" placeholder="https://sync.example.org" aria-describedby="local-web-help">
+            </div>
+            <small class="help" id="local-web-help">Computers learn this address from here and use it away from church. If it's wrong, they can't sync there. Leave it empty if the server has none.</small>
+            <div class="source" id="local-web-suggest"></div>
+          </div>
+          <div class="setting-row"><button class="primary" type="button" id="local-save" disabled>Save</button></div>
+          <div class="setting"><div class="source" id="local-source"></div></div>
+        </fieldset>
+        <div class="msg" id="local-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="service-timing-title">
         <h2 id="service-timing-title">Service Mode timing</h2>
@@ -3029,6 +3073,156 @@ $('email-test').addEventListener('click', () => {
     });
 });
 
+// ---- web/admin/local.ts
+// Settings, Local Connections: computers on the church's own network, the Server Code they
+// compare, and what the server tells them about itself.
+const localUrl = '/v1/admin/local';
+const localBox = $('local-msg');
+const localSay = messenger(localBox);
+const localRequests = newest();
+const onInput = $('local-on');
+const announceInput = $('local-announce');
+const nameInput = $('local-name');
+const webInput = $('local-web');
+const localControls = [onInput, announceInput, nameInput, webInput];
+/** The settings the page last loaded, to tell what the admin changed. */
+let loadedLocal = null;
+function localChanges() {
+    const was = loadedLocal;
+    const changes = {};
+    if (!was)
+        return changes;
+    if (onInput.checked !== was.on)
+        changes.on = onInput.checked;
+    if (announceInput.checked !== was.announce)
+        changes.announce = announceInput.checked;
+    if (nameInput.value.trim() !== was.name)
+        changes.name = nameInput.value.trim();
+    if (webInput.value.trim() !== was.web_address)
+        changes.web_address = webInput.value.trim();
+    return changes;
+}
+/** This page's own address, when it looks like one that works away from church. */
+function pageAddress() {
+    const host = location.hostname;
+    const near = !host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':') || /\.(local|localhost|lan|internal|home\.arpa|test)$/.test(host);
+    return location.protocol === 'https:' && !near ? location.origin : '';
+}
+function updateLocal() {
+    $('local-save').disabled = !Object.keys(localChanges()).length;
+    const address = pageAddress();
+    const suggest = $('local-web-suggest');
+    if (!loadedLocal || !address || webInput.value.trim()) {
+        suggest.replaceChildren();
+    }
+    else if (!suggest.firstChild) {
+        const use = actionButton('Use ' + address, () => {
+            webInput.value = address;
+            updateLocal();
+            webInput.focus();
+        });
+        use.classList.add('link');
+        suggest.replaceChildren(h('small', { text: 'You opened this page at a web address. ' }), use);
+    }
+}
+/** What the server does now. It doesn't touch the controls. */
+function showLocalState(info) {
+    $('local-warning').hidden = !info.problem;
+    $('local-problem').textContent = info.problem;
+    const code = info.server_code ?? '';
+    $('local-code-box').hidden = !code;
+    $('local-code').textContent = code;
+    // Read out one character at a time.
+    $('local-code').setAttribute('aria-label', 'Server Code: ' + code.split('-').map(part => [...part].join(' ')).join(', '));
+    const state = info.problem ? h('span', { className: 'red', text: 'Not working' }) : info.on ? h('span', { className: 'green', text: 'On' }) : 'Off';
+    const facts = [fact('Status', state)];
+    if (code) {
+        const addresses = info.addresses.map(address => h('div', { text: address }));
+        addresses.push(h('small', { text: info.address_from_setup ? 'From the server\'s setup file (SYNC_LOCAL_ADDRESS).'
+                : 'If the server runs in Docker, set SYNC_LOCAL_ADDRESS in its setup file to that computer\'s own address.' }));
+        if (!info.addresses.length)
+            addresses.unshift(h('div', { text: 'None. The server isn\'t on a network.' }));
+        facts.push(fact('Local address', ...addresses));
+    }
+    $('local-facts').replaceChildren(...facts);
+    const source = $('local-on-source');
+    const setup = info.setup ? 'On' : 'Off';
+    if (info.source === 'saved') {
+        const back = actionButton((info.setup_source === 'env' ? 'Use setup file value' : 'Use default') + ' (' + setup + ')', () => saveLocal({ clear: true }));
+        back.classList.add('link');
+        source.replaceChildren(h('small', { text: 'Set here. ' }), back);
+    }
+    else {
+        source.replaceChildren(h('small', { text: info.source === 'env' ? 'From the server\'s setup file.' : 'Default.' }));
+    }
+    $('local-source').replaceChildren(info.updated
+        ? h('small', { text: 'Last changed here' + (info.updated_by ? ' by ' + info.updated_by : '') + ', ' + when(info.updated) + '.' }) : '');
+}
+function fillLocal(info) {
+    loadedLocal = info;
+    onInput.checked = info.on;
+    announceInput.checked = info.announce;
+    nameInput.value = info.name;
+    webInput.value = info.web_address;
+    showLocalState(info);
+    updateLocal();
+}
+/** Loads the card. Changes the admin hasn't saved stay. */
+function showLocal() {
+    localSay('');
+    const still = localRequests.next();
+    void load(localSay, async (current) => {
+        const info = await api('GET', localUrl);
+        if (!current() || !still())
+            return;
+        if (Object.keys(localChanges()).length)
+            showLocalState(info);
+        else
+            fillLocal(info);
+    });
+}
+function resetLocal() {
+    localRequests.drop();
+    loadedLocal = null;
+    localSay('');
+    for (const box of [onInput, announceInput])
+        box.checked = false;
+    for (const box of [nameInput, webInput])
+        box.value = '';
+    $('local-warning').hidden = true;
+    $('local-code-box').hidden = true;
+    $('local-code').textContent = '';
+    $('local-code').removeAttribute('aria-label');
+    for (const id of ['local-facts', 'local-on-source', 'local-source'])
+        $(id).replaceChildren();
+    updateLocal();
+}
+function saveLocal(changes) {
+    void adminAction('local-fields', localSay, async (current) => {
+        const info = await api('PUT', localUrl, changes);
+        if (!current())
+            return;
+        localRequests.drop();
+        // Going back to the setup file's value leaves the other boxes as they are.
+        const others = changes.clear ? localChanges() : {};
+        fillLocal(info);
+        if (others.announce !== undefined)
+            announceInput.checked = others.announce;
+        if (others.name !== undefined)
+            nameInput.value = others.name;
+        if (others.web_address !== undefined)
+            webInput.value = others.web_address;
+        updateLocal();
+        if (info.problem)
+            localSay('Saved, but Local Connections don\'t work yet. The reason is above.', true);
+        else
+            sayOk(localBox, 'Saved. Local Connections are ' + (info.on ? 'on. The Server Code is at the top of this card.' : 'off.'));
+    });
+}
+for (const control of localControls)
+    control.addEventListener('input', updateLocal);
+$('local-save').addEventListener('click', () => saveLocal(localChanges()));
+
 // ---- web/admin/second-copy.ts
 // Settings, Backups: the Second Copy, the same backups in another folder an admin chose.
 const copyUrl = '/v1/admin/second-copy';
@@ -3137,7 +3331,7 @@ $('copy-off').addEventListener('click', () => saveSecondCopy({ folder: '' }));
 // ---- web/admin/settings.ts
 // Settings: who is signed in, signing out, changing the admin's own password, and the server's
 // settings (storage limits, backups, Service Mode timing, cleanup times), one card each. The
-// Email card is in email.ts.
+// Email card is in email.ts, and Local Connections in local.ts.
 const passwordMsg = $('password-msg');
 const passwordSay = messenger(passwordMsg);
 const settingsUrl = '/v1/admin/settings';
@@ -3307,6 +3501,7 @@ function showSettings(path) {
     for (const c of settingCards)
         c.say('');
     showEmail();
+    showLocal();
     const still = settingsRequests.next();
     void load(storageCard.say, async (current) => {
         const page = await api('GET', settingsUrl);
@@ -3333,6 +3528,7 @@ function resetSettings() {
         $(c.save).disabled = true;
     }
     resetEmail();
+    resetLocal();
     resetSecondCopy();
     $('storage-use').replaceChildren();
     $('backup-facts').replaceChildren();

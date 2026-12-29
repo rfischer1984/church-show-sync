@@ -30,38 +30,130 @@ const (
 	localIdleTime = 2 * time.Minute
 )
 
-// serverName is what computers call this server in a list.
-const serverName = "Church Show Sync"
+const (
+	// localEndTime is how long the requests that are running get to finish once Local Connections
+	// are turned off.
+	localEndTime = 5 * time.Minute
+	// localRound is how often the server announces itself, and tries again when it can't listen.
+	localRound = 5 * time.Second
+)
 
-// localConnections is the listener, while it's on. It can be started and stopped while the server
-// runs.
+// localConnections is the running server's side. mu also covers saving the settings, so what the
+// server does always matches what was saved last. Don't take it inside DB.Run.
 type localConnections struct {
-	mu sync.Mutex
-	on *localListener // nil while off
+	mu       sync.Mutex
+	serverID string
+	set      localSettings
+	on       *localListener // nil while off, and while problem says why it doesn't work
+	problem  string
+	// ending counts the listeners whose last requests are still running.
+	ending sync.WaitGroup
+	// wake asks for a round now.
+	wake chan struct{}
 }
 
 type localListener struct {
 	id   *localIdentity
 	addr netip.AddrPort
+	ln   net.Listener
 	srv  *http.Server
 	// endWaits ends the held requests.
 	endWaits context.CancelFunc
 }
 
-// StartLocal turns Local Connections on.
+// StartLocal reads the settings, and turns Local Connections on if they say so. If that doesn't
+// work the server goes on without: computers can still use the Web Address.
 func (a *App) StartLocal() error {
+	l := &a.local
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := a.DB.Run(func(c *Conn) (err error) {
+		if l.serverID, err = serverID(c); err != nil {
+			return err
+		}
+		l.set, err = localLoad(c, a.Config)
+		return err
+	}); err != nil {
+		return err
+	}
+	a.followLocal()
+	return nil
+}
+
+// LocalConnections announces the server, and tries again when it can't listen, until stop is
+// closed. Then it says goodbye, and returns once the requests that are running end.
+func LocalConnections(a *App, stop <-chan struct{}) {
+	l := &a.local
+	said := announcer{to: a.Config.LocalAnnounceTo}
+	round := time.NewTicker(localRound)
+	defer round.Stop()
+	for {
+		guarded("announcing the server", func() {
+			said.say(a.nextAnnouncement())
+		})
+		round.Reset(localRound)
+		select {
+		case <-stop:
+			said.say(nil)
+			l.mu.Lock()
+			a.endLocal()
+			l.mu.Unlock()
+			l.ending.Wait()
+			return
+		case <-l.wake:
+		case <-round.C:
+		}
+	}
+}
+
+// nextAnnouncement is what to broadcast, once the listener is as the settings say.
+func (a *App) nextAnnouncement() *announcement {
 	a.local.mu.Lock()
 	defer a.local.mu.Unlock()
+	a.followLocal()
+	return a.local.announcement()
+}
+
+// followLocal starts or stops the listener as the settings say. Call it with a.local.mu held.
+func (a *App) followLocal() {
+	l := &a.local
+	if !l.set.On {
+		l.problem = ""
+		a.endLocal()
+		return
+	}
+	if l.on != nil {
+		return
+	}
+	on, err := a.listenLocally()
+	if err != nil {
+		if err.Error() != l.problem {
+			slog.Error("Local Connections don't work: " + err.Error())
+		}
+		l.problem = err.Error()
+		return
+	}
+	l.on, l.problem = on, ""
+	// The code isn't only on the admin page, because without a Web Address that page may come over a
+	// connection somebody else on the network can change.
+	slog.Info(fmt.Sprintf("Local Connections are on, port %d. Server Code: %s", on.addr.Port(), on.id.code))
+}
+
+func (a *App) listenLocally() (*localListener, error) {
 	id, err := openIdentity(a.Config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ln, err := net.Listen("tcp", a.Config.LocalListen)
 	if err != nil {
-		return fmt.Errorf("can't listen on %s; is something else using that port?: %w", a.Config.LocalListen, err)
+		where := a.Config.LocalListen
+		if strings.HasPrefix(where, ":") {
+			where = "port " + where[1:]
+		}
+		return nil, fmt.Errorf("The server can't listen on %s. Another program may be using that port. (%w)", where, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	on := &localListener{id: id, addr: ln.Addr().(*net.TCPAddr).AddrPort(), endWaits: cancel, srv: &http.Server{
+	on := &localListener{id: id, addr: ln.Addr().(*net.TCPAddr).AddrPort(), ln: ln, endWaits: cancel, srv: &http.Server{
 		Handler:           LocalRouter(a),
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{id.cert}, MinVersion: tls.VersionTLS13},
 		Protocols:         new(http.Protocols),
@@ -72,26 +164,36 @@ func (a *App) StartLocal() error {
 	}}
 	// One request at a time on each connection, as on the other listener.
 	on.srv.Protocols.SetHTTP1(true)
-	a.local.on = on
-	slog.Info(fmt.Sprintf("Local Connections are on, port %d. Server Code: %s", on.addr.Port(), id.code))
 	go func() {
-		if err := on.srv.ServeTLS(ownNetworkOnly{ln}, "", ""); err != http.ErrServerClosed {
+		err := on.srv.ServeTLS(ownNetworkOnly{ln}, "", "")
+		a.local.mu.Lock()
+		defer a.local.mu.Unlock()
+		if a.local.on == on { // nobody turned it off; the next round starts it again
 			slog.Error("Local Connections stopped: " + err.Error())
+			a.endLocal()
 		}
 	}()
-	return nil
+	return on, nil
 }
 
-// StopLocal turns Local Connections off, once the requests that are running end. Held ones end now.
-func (a *App) StopLocal() {
-	a.local.mu.Lock()
+// endLocal stops listening and ends held requests now. The other requests that are running get
+// localEndTime. Call it with a.local.mu held.
+func (a *App) endLocal() {
 	on := a.local.on
-	a.local.on = nil
-	a.local.mu.Unlock()
-	if on != nil {
-		on.endWaits()
-		_ = on.srv.Shutdown(context.Background())
+	if on == nil {
+		return
 	}
+	a.local.on = nil
+	// Here and not only in Shutdown, so the port is free when this returns.
+	on.ln.Close()
+	on.endWaits()
+	a.local.ending.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), localEndTime)
+		defer cancel()
+		if on.srv.Shutdown(ctx) != nil {
+			on.srv.Close()
+		}
+	})
 }
 
 // withoutHandshakes logs what net/http reports, except failed TLS handshakes. Anyone on the network
@@ -197,11 +299,11 @@ func LocalRouter(a *App) http.Handler {
 }
 
 // hello is for a computer that isn't signed in, to tell which server this is.
-func hello(a *App, w http.ResponseWriter, r *http.Request) error {
-	return answerRead(a, w, serviceErr, func(c *Conn) (*Hello, error) {
-		id, err := serverID(c)
-		return &Hello{ServerID: id, Name: serverName, Version: VersionString}, err
-	})
+func hello(a *App, w http.ResponseWriter, _ *http.Request) error {
+	a.local.mu.Lock()
+	defer a.local.mu.Unlock()
+	writeJSON(w, http.StatusOK, Hello{ServerID: a.local.serverID, Name: a.local.set.Name, Version: VersionString})
+	return nil
 }
 
 // serverInfo is what a signed-in computer needs to find this server again at another address.
@@ -209,19 +311,41 @@ func serverInfo(a *App, w http.ResponseWriter, r *http.Request) error {
 	if _, err := listeningSession(a, r); err != nil {
 		return err
 	}
-	info := &ServerInfo{Name: serverName, LocalAddresses: []string{}}
-	a.local.mu.Lock()
-	on := a.local.on
-	a.local.mu.Unlock()
-	if on != nil {
-		info.ServerCode, info.Key = &on.id.code, &on.id.key
-		var err error
-		if info.LocalAddresses, err = on.addresses(a.Config); err != nil {
-			return err
-		}
+	now, err := a.localNow()
+	if err != nil {
+		return err
 	}
-	return answerRead(a, w, serviceErr, func(c *Conn) (_ *ServerInfo, err error) {
-		info.ServerID, err = serverID(c)
-		return info, err
-	})
+	info := ServerInfo{ServerID: now.serverID, Name: now.set.Name, LocalAddresses: now.addresses}
+	if now.id != nil {
+		info.ServerCode, info.Key = &now.id.code, &now.id.key
+	}
+	if now.set.WebAddress != "" {
+		info.WebAddress = &now.set.WebAddress
+	}
+	writeJSON(w, http.StatusOK, info)
+	return nil
+}
+
+// localState is Local Connections at one moment. id is nil and addresses empty while they don't
+// work.
+type localState struct {
+	serverID  string
+	set       localSettings
+	problem   string
+	id        *localIdentity
+	addresses []string
+}
+
+func (a *App) localNow() (localState, error) {
+	l := &a.local
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := localState{serverID: l.serverID, set: l.set, problem: l.problem, addresses: []string{}}
+	if l.on == nil {
+		return now, nil
+	}
+	now.id = l.on.id
+	var err error
+	now.addresses, err = l.on.addresses(a.Config)
+	return now, err
 }

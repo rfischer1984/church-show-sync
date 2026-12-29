@@ -144,6 +144,8 @@ func (s *T) env() []string {
 		"SYNC_LOCAL=",
 		"SYNC_LOCAL_ADDRESS=",
 		"SYNC_LOCAL_LISTEN=",
+		// No test may broadcast.
+		"SYNC_LOCAL_ANNOUNCE_TO=127.0.0.1:9",
 	)
 	return append(env, s.extra...)
 }

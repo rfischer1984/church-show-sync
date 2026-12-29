@@ -576,6 +576,48 @@
         </fieldset>
         <div class="msg" id="email-msg" role="status"></div>
       </article>
+      <article class="card" aria-labelledby="local-title">
+        <h2 id="local-title" tabindex="-1">Local Connections</h2>
+        <p class="muted">Computers on your network can connect straight to this server. The connection is encrypted and needs no web address. They need Church Show 0.91.0 or newer.</p>
+        <div class="warning" id="local-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Local Connections don't work</b></p>
+          <p id="local-problem"></p>
+          <p>The server keeps trying. Until it works, computers can only use the Web Address.</p>
+        </div>
+        <div id="local-code-box" hidden>
+          <h3>Server Code</h3>
+          <p class="server-code" id="local-code" role="img"></p>
+          <p class="muted">Church Show shows a code the first time a computer connects. If it isn't this one, don't sign in there.</p>
+        </div>
+        <dl class="facts" id="local-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="local-fields" aria-labelledby="local-title">
+          <div class="setting">
+            <label class="check"><input id="local-on" type="checkbox" aria-describedby="local-on-help local-on-source"> Accept Local Connections</label>
+            <small class="help" id="local-on-help">If you turn this off, computers stop connecting right away. Files already on their way get up to 5 minutes to finish.</small>
+            <div class="source" id="local-on-source"></div>
+          </div>
+          <div class="setting">
+            <label class="check"><input id="local-announce" type="checkbox" aria-describedby="local-announce-help"> Announce this server on the network</label>
+            <small class="help" id="local-announce-help">Church Show then lists the server by its name. Anyone on the network can see the name. The announcement doesn't leave a Docker container and doesn't reach other networks. In those cases, people type the server's local address.</small>
+          </div>
+          <div class="setting narrow">
+            <label for="local-name">Server's name</label>
+            <input id="local-name" type="text" autocomplete="off" maxlength="100" aria-describedby="local-name-help">
+            <small class="help" id="local-name-help">Use a name people know, such as your church's.</small>
+          </div>
+          <div class="setting">
+            <div class="narrow">
+              <label for="local-web">Web Address</label>
+              <input id="local-web" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="300" placeholder="https://sync.example.org" aria-describedby="local-web-help">
+            </div>
+            <small class="help" id="local-web-help">Computers learn this address from here and use it away from church. If it's wrong, they can't sync there. Leave it empty if the server has none.</small>
+            <div class="source" id="local-web-suggest"></div>
+          </div>
+          <div class="setting-row"><button class="primary" type="button" id="local-save" disabled>Save</button></div>
+          <div class="setting"><div class="source" id="local-source"></div></div>
+        </fieldset>
+        <div class="msg" id="local-msg" role="status"></div>
+      </article>
       <article class="card" aria-labelledby="service-timing-title">
         <h2 id="service-timing-title">Service Mode timing</h2>
         <p class="muted">A change applies the next time Service Mode starts. A Service Mode that's on now keeps its end time.</p>

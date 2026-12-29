@@ -23,11 +23,15 @@ const VersionString = "0.25.1a"
 type Config struct {
 	Data string
 	Addr string
-	// Local is whether to accept Local Connections (local_connections.go), on LocalListen.
+	// Local is whether to accept Local Connections (local_connections.go), on LocalListen, unless
+	// an admin chose on the Settings page.
 	Local       bool
 	LocalListen string
 	// LocalAddress is the address and port computers should use for them. Empty: the server's own.
 	LocalAddress string
+	// LocalAnnounceTo is where the announcement goes (announcement.go). Not valid: to every network
+	// the server is on. It's for the tests.
+	LocalAnnounceTo netip.AddrPort
 	// Proxies (Caddy, a Cloudflare tunnel) whose X-Forwarded-For is believed. Empty: believe
 	// nobody.
 	TrustedProxies []Cidr
@@ -109,6 +113,11 @@ func ConfigFromEnv() (*Config, error) {
 			return nil, err
 		}
 		c.Local = true
+	}
+	if s, ok := v("SYNC_LOCAL_ANNOUNCE_TO"); ok {
+		if c.LocalAnnounceTo, err = netip.ParseAddrPort(strings.TrimSpace(s)); err != nil {
+			return nil, fmt.Errorf("SYNC_LOCAL_ANNOUNCE_TO must be an address and port, not \"%s\"", s)
+		}
 	}
 	if s, ok := v("SYNC_LOCAL"); ok {
 		c.Local = isOn(s)
@@ -298,7 +307,7 @@ type App struct {
 	Passwords *Passwords
 	Uploads   *UploadSlots
 	Signals   *Signals
-	// local is the listener for Local Connections (local_connections.go).
+	// local is Local Connections (local_connections.go).
 	local localConnections
 	// setupCode is this start's Setup Code, or empty when there were accounts (setup.go).
 	setupCode string
@@ -378,7 +387,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), updateWake: make(chan struct{}, 1), Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), updateWake: make(chan struct{}, 1), local: localConnections{wake: make(chan struct{}, 1)}, Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

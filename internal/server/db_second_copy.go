@@ -113,7 +113,8 @@ func secondCopyMarked(c *Conn, folder string) (bool, error) {
 // restore, and its Second Copy folder and email settings, which would otherwise be off without
 // anyone noticing. A backup that has them keeps its own. The folders that were marked are added
 // either way, so an unplugged drive is still noticed. In the same way, an update check that was
-// turned off (update_check.go) stays off after a backup from before 0.25.
+// turned off (update_check.go) stays off after a backup from before 0.25, and Local Connections stay as they are after one from
+// before 0.26.
 func dbKeepBackupSettings(staged, live string) error {
 	if _, err := os.Stat(live); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -145,6 +146,7 @@ func dbKeepBackupSettings(staged, live string) error {
 				// check, so a restore doesn't ask again the same day.
 				{"update_check", false, settingsTable + "; INSERT OR IGNORE INTO main.server_settings SELECT * FROM live.server_settings WHERE key = 'update_check'"},
 				{"update_check", true, updateCheckTable + "; INSERT OR REPLACE INTO main.update_check SELECT * FROM live.update_check"},
+				{"local_settings", false, localTable + "; INSERT INTO main.local_settings SELECT * FROM live.local_settings"},
 			} {
 				inLive, err := has("live.sqlite_master", t.name)
 				if err != nil {

@@ -82,7 +82,7 @@ func openIdentity(cfg *Config) (*localIdentity, error) {
 	cert, err := tls.X509KeyPair(b, b)
 	if err != nil {
 		// Its own words could quote the file.
-		return nil, errors.New(identityFile + " in the data folder is damaged. Remove it to make a new key. Each computer then asks to check the new Server Code")
+		return nil, errors.New(identityFile + " in the data folder is damaged. Remove it to make a new key. Each computer then asks to check the new Server Code.")
 	}
 	id := &localIdentity{cert: cert}
 	id.key, id.code = keyAndCode(cert.Leaf.RawSubjectPublicKeyInfo)

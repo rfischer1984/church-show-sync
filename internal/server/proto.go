@@ -59,7 +59,7 @@ type ServerInfo struct {
 	ServerCode     *string  `json:"server_code"`
 	Key            *string  `json:"key"`
 	LocalAddresses []string `json:"local_addresses"`
-	// null: the server doesn't know its Web Address.
+	// null: no admin has saved one.
 	WebAddress *string `json:"web_address"`
 }
 

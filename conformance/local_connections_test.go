@@ -238,7 +238,7 @@ func TestLocalConnectionsThatCantStartLeaveTheServerRunning(t *testing.T) {
 	}
 	s.start()
 	eq(t, get(s.serverInfo(tok), "key"), nil)
-	if !strings.Contains(s.log.String(), "Local Connections are off: "+identityFile+" in the data folder is damaged") {
+	if !strings.Contains(s.log.String(), "Local Connections don't work: "+identityFile+" in the data folder is damaged") {
 		t.Fatalf("the log doesn't say why:\n%s", s.log)
 	}
 	b, _ := os.ReadFile(file)
@@ -255,7 +255,7 @@ func TestLocalConnectionsThatCantStartLeaveTheServerRunning(t *testing.T) {
 	defer other.Close()
 	s.start()
 	eq(t, get(s.serverInfo(tok), "local_addresses"), []any{})
-	if !strings.Contains(s.log.String(), "Local Connections are off: can't listen on "+address) {
+	if !strings.Contains(s.log.String(), "Local Connections don't work: The server can't listen on "+address) {
 		t.Fatalf("the log doesn't say why:\n%s", s.log)
 	}
 }
