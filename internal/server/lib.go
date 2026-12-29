@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,9 @@ type Config struct {
 	// Public keys a release must be signed with (base64). Empty: not checked here (apps still
 	// check).
 	ReleaseKeys []string
+	// UpdateCheck is whether to look for a newer server version, by asking UpdateURL.
+	UpdateCheck bool
+	UpdateURL   string
 	// FromEnv names the variables that were set (the rest are defaults), so the admin page's
 	// Settings can say where a value comes from.
 	FromEnv map[string]bool
@@ -119,6 +123,13 @@ func ConfigFromEnv() (*Config, error) {
 				c.ReleaseKeys = append(c.ReleaseKeys, k)
 			}
 		}
+	}
+	c.UpdateCheck, c.UpdateURL = true, updateURL
+	if s, ok := v("SYNC_UPDATE_CHECK"); ok {
+		c.UpdateCheck = slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(strings.TrimSpace(s)))
+	}
+	if s, ok := v("SYNC_UPDATE_URL"); ok {
+		c.UpdateURL = strings.TrimSpace(s)
 	}
 	return c, nil
 }
@@ -290,6 +301,8 @@ type App struct {
 	emails *emailer
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).
 	housekept time.Time
+	// updateWake asks for a look at whether the update check is due (update_check.go).
+	updateWake chan struct{}
 }
 
 // QuotaFor is this user's storage limit; admins have none.
@@ -339,7 +352,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), updateWake: make(chan struct{}, 1), Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

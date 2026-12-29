@@ -12,6 +12,10 @@ _Avoid_: Update
 A published version of the Church Show app for one kind of computer.
 _Avoid_: Update, build
 
+**Server Version**:
+A published version of this server. Not a **Release**, which is the Church Show app.
+_Avoid_: Server release
+
 **Signal**:
 A notice from the server to a signed-in computer that there may be a new **Change** or **Release** to fetch. It never says what the change is.
 _Avoid_: Push, notification, event

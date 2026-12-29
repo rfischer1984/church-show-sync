@@ -101,6 +101,9 @@ func (s *T) env() []string {
 		"SYNC_TRUSTED_PROXIES=",
 		"SYNC_RELEASE_KEYS=",
 		"SYNC_BEHIND_CLOUDFLARE=",
+		// No test may reach GitHub: the check is off, and its address answers nothing.
+		"SYNC_UPDATE_CHECK=0",
+		"SYNC_UPDATE_URL=http://127.0.0.1:1/",
 	)
 	return append(env, s.extra...)
 }

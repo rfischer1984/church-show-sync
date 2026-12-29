@@ -366,6 +366,7 @@ func serve(config *server.Config) error {
 	go server.SecondCopies(a, stop)
 	go server.BackupEmails(a, stop)
 	go server.MaintainTemplates(a, stop)
+	go server.UpdateChecks(a, stop)
 	ln, err := net.Listen("tcp", config.Addr)
 	if err != nil {
 		return fmt.Errorf("can't listen on %s; is something else using that port?: %w", config.Addr, err)

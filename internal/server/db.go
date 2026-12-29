@@ -66,7 +66,7 @@ func connect(path string) (*sql.DB, error) {
 // because the Rust server refuses a database with a newer user_version, and it ignores tables
 // and indexes it doesn't know (SQLite keeps the indexes up to date for it), so switching back
 // still works.
-var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable}
+var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable, updateCheckTable}
 
 // OpenDB opens (and if needed creates and migrates) the database.
 func OpenDB(path string) (*DB, error) {

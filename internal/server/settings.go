@@ -31,6 +31,7 @@ const (
 	setStaleDays
 	setActivityDays
 	setDeviceDays
+	setUpdateCheck
 	numSettings
 )
 
@@ -43,6 +44,7 @@ const (
 	unitBackups
 	unitHours
 	unitDays
+	unitOnOff // 1 is on, 0 is off
 )
 
 // settingDef is one setting: its key (JSON and table), the name its errors start with, the
@@ -78,6 +80,13 @@ var settingDefs = [numSettings]settingDef{
 		def: 90, min: 7, max: 365, unit: unitDays},
 	setDeviceDays: {key: "device_days", name: "Unused computers signed out", words: "how long before an unused computer is signed out",
 		def: 180, min: 30, max: 730, unit: unitDays},
+	setUpdateCheck: {key: "update_check", name: "Check for new server versions", words: "the check for new server versions", env: "SYNC_UPDATE_CHECK",
+		def: 1, min: 0, max: 1, unit: unitOnOff, setup: func(c *Config) int64 {
+			if c.UpdateCheck {
+				return 1
+			}
+			return 0
+		}},
 }
 
 // setupValue is the setting without a saved value: the environment variable's or the default.
@@ -113,7 +122,7 @@ func thousands(n int64) string {
 }
 
 // valueWords is a value as the page and activity lines say it: "No limit", "10 GB", "500 MB",
-// "7 backups", "3 hours", "90 days".
+// "7 backups", "3 hours", "90 days", "On".
 func (d *settingDef) valueWords(v int64) string {
 	switch d.unit {
 	case unitMB:
@@ -128,6 +137,11 @@ func (d *settingDef) valueWords(v int64) string {
 		return plural(v, "backup", "backups")
 	case unitHours:
 		return plural(v, "hour", "hours")
+	case unitOnOff:
+		if v == 0 {
+			return "Off"
+		}
+		return "On"
 	}
 	return plural(v, "day", "days")
 }
@@ -138,6 +152,8 @@ func (d *settingDef) rangeError() *APIError {
 	switch d.unit {
 	case unitMB:
 		text = "from " + d.valueWords(d.min) + " to " + d.valueWords(d.max)
+	case unitOnOff:
+		text = "1 for on or 0 for off"
 	default:
 		many := map[settingUnit]string{unitBackups: "", unitHours: " hours", unitDays: " days"}[d.unit]
 		text = fmt.Sprintf("a whole number from %s to %s%s", thousands(d.min), thousands(d.max), many)
@@ -183,6 +199,9 @@ func (s *Settings) ActivitySeconds() int64 { return s.vals[setActivityDays] * da
 
 // DeviceSeconds: a computer not heard from for this long is signed out (its device is deleted).
 func (s *Settings) DeviceSeconds() int64 { return s.vals[setDeviceDays] * day }
+
+// UpdateCheck is whether the server looks for a newer version of itself.
+func (s *Settings) UpdateCheck() bool { return s.vals[setUpdateCheck] != 0 }
 
 // settingsFrom is the settings over a server's setup, given what was saved. A saved value
 // outside its range (a hand edit) is ignored.
@@ -287,9 +306,10 @@ type StorageTotals struct {
 }
 
 type SettingsPage struct {
-	Settings map[string]SettingInfo `json:"settings"`
-	Storage  StorageTotals          `json:"storage"`
-	Backups  BackupsInfo            `json:"backups"`
+	Settings      map[string]SettingInfo `json:"settings"`
+	Storage       StorageTotals          `json:"storage"`
+	Backups       BackupsInfo            `json:"backups"`
+	ServerVersion *ServerVersionInfo     `json:"server_version"`
 }
 
 // settingChange is one checked change: a new value, or clear.
@@ -385,6 +405,7 @@ func adminSettingsSave(a *App, w http.ResponseWriter, r *http.Request) error {
 			names[i] = settingDefs[ch.id].key
 		}
 		slog.Info("settings changed", slog.String("by", s.User.Email), slog.String("settings", strings.Join(names, ", ")))
+		a.updateDue()
 	}
 	return writeSettingsPage(a, w)
 }
@@ -408,6 +429,9 @@ func writeSettingsPage(a *App, w http.ResponseWriter) error {
 				info.Source, info.Updated, info.UpdatedBy = "saved", &saved.Updated, saved.UpdatedBy
 			}
 			page.Settings[d.key] = info
+		}
+		if page.ServerVersion, err = serverVersionInfo(c, set); err != nil {
+			return nil, err
 		}
 		page.Storage, err = accountsStorageTotals(c)
 		return page, err

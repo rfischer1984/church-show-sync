@@ -248,7 +248,7 @@ export interface ActivityPage {
   next_before?: number;
 }
 
-export type SettingKey = 'quota_mb' | 'max_upload_mb' | 'backup_keep' | 'service_mode_hours' | 'stale_days' | 'activity_days' | 'device_days';
+export type SettingKey = 'quota_mb' | 'max_upload_mb' | 'backup_keep' | 'service_mode_hours' | 'stale_days' | 'activity_days' | 'device_days' | 'update_check';
 
 /** One setting on the Settings page. `setup` is its value without one saved here. */
 export interface SettingInfo {
@@ -354,6 +354,16 @@ export interface SettingsPage {
   settings: Record<SettingKey, SettingInfo>;
   storage: { used: number; largest: number; accounts: number };
   backups: BackupsInfo;
+  server_version: ServerVersionInfo;
+}
+
+/** The running server version and what the last check that worked found. */
+export interface ServerVersionInfo {
+  running: string;
+  /** Whether the server looks for newer versions. */
+  on: boolean;
+  last_worked?: number;
+  newer: { version: string; link: string } | null;
 }
 
 /** The email settings. The password is never sent to the page. */

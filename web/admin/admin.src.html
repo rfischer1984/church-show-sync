@@ -95,6 +95,10 @@
         <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
         <p><a href="#settings/email">Open Email</a></p>
       </div>
+      <div class="notice" id="version-flag" role="status" hidden>
+        <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+        <div id="version-flag-text"></div>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -590,12 +594,22 @@
         </fieldset>
         <div class="msg" id="cleanup-msg" role="status"></div>
       </article>
-      <article class="card">
-        <h2>Server</h2>
-        <dl class="facts">
-          <div><dt>Address</dt><dd id="settings-address"></dd></div>
-          <div><dt>Version</dt><dd data-version="plain"></dd></div>
-        </dl>
+      <article class="card" aria-labelledby="version-title">
+        <h2 id="version-title">Server</h2>
+        <div class="notice" id="version-notice" role="status" hidden>
+          <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+          <div id="version-notice-text"></div>
+        </div>
+        <dl class="facts" id="version-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="version-fields" aria-labelledby="version-title">
+          <div class="setting">
+            <label class="check"><input id="set-update-check" type="checkbox" aria-describedby="set-update-check-help set-update-check-source"> Check for new server versions</label>
+            <small class="help" id="set-update-check-help">Once a day, the server asks GitHub for the newest version. It sends nothing about your church, but GitHub sees the server's internet address. The server never updates itself.</small>
+            <div class="source" id="set-update-check-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="version-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="version-msg" role="status"></div>
       </article>
     </section>
   </main>
