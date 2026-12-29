@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -35,8 +36,16 @@ jobs:
         run: npm run check:admin
   docker:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t church-show-sync .
-      - run: SYNC_DOMAIN=sync.example.org docker compose config --quiet
+        with:
+          fetch-depth: 0
+      - name: Build this version and the one before
+        run: |
+          docker build -t church-show-sync:local . &
+          tools/build-before.sh church-show-sync:before
+          wait $!
+      - run: tools/try-image.sh church-show-sync:local church-show-sync:before
+      - name: Start the whole setup with HTTPS
+        run: tools/try-compose.sh compose.yaml compose.build.yaml

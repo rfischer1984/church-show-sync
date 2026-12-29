@@ -1,0 +1,6 @@
+# Builds the server from this folder instead of downloading it:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  sync:
+    build: .
+    image: church-show-sync:local
