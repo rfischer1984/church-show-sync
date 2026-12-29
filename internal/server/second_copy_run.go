@@ -24,40 +24,55 @@ import (
 )
 
 // SecondCopies keeps the Second Copy up to date until stop is closed: after each good backup,
-// and once an hour, so a drive that returns catches up.
+// and once an hour, so a drive that returns catches up. One copy runs at a time, but a stuck one
+// (second_copy_stuck.go) doesn't hold up this loop.
 func SecondCopies(a *App, stop <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { <-stop; cancel() }()
+	hour, minute := time.NewTicker(time.Hour), time.NewTicker(time.Minute)
+	defer hour.Stop()
+	defer minute.Stop()
+	due := true
 	for {
-		guarded("Second Copy", func() {
-			if err := a.copyBackups(ctx); err != nil {
-				slog.Error("Second Copy failed: " + err.Error())
-			}
-		})
+		if due && !a.secondCopy.isCopying() {
+			due = false
+			run := a.secondCopy.begin()
+			go guarded("Second Copy", func() {
+				if err := a.copyRound(ctx, run); err != nil {
+					slog.Error("Second Copy failed: " + err.Error())
+				}
+			})
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-a.secondCopy.wake:
-		case <-time.After(time.Hour):
+			due = true
+		case <-hour.C:
+			due = true
+		case <-a.secondCopy.ended:
+		case <-minute.C:
+			guarded("Second Copy", func() { _ = a.watchCopies() })
 		}
 	}
 }
 
-// CLISecondCopy is `suite-sync backup`'s Second Copy, made before the command ends.
-func CLISecondCopy(a *App) error { return a.copyBackups(context.Background()) }
-
-// copyBackups brings the Second Copy up to date and saves how it went. It does nothing when the
-// Second Copy is off. A copy ended by a new setting or the server stopping isn't a failure.
+// copyBackups is one round now.
 func (a *App) copyBackups(ctx context.Context) error {
+	return a.copyRound(ctx, a.secondCopy.begin())
+}
+
+// copyRound brings the Second Copy up to date and saves how it went. It does nothing when the
+// Second Copy is off, or while another copy is stuck on the same folder. A copy ended by a new
+// setting or the server stopping isn't a failure.
+func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 	sc := a.secondCopy
-	sc.running.Store(true)
-	defer sc.running.Store(false)
+	defer sc.end(run)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	sc.mu.Lock()
-	sc.stop = cancel
 	var set secondCopySetting
 	err := a.DB.Run(func(c *Conn) (err error) {
 		if set, err = secondCopyLoad(c, a.Config); err != nil {
@@ -65,15 +80,22 @@ func (a *App) copyBackups(ctx context.Context) error {
 		}
 		return secondCopyFollow(c, set.Folder)
 	})
+	free := sc.follow(run, set.Folder)
+	if free {
+		sc.stop = cancel
+	}
+	if set.Source != "" && set.Folder == "" {
+		a.spaceMeasured(secondCopyBackups, &spaceMeasure{})
+	}
 	sc.mu.Unlock()
 	if err != nil && set.Source == "" {
 		return err // the folder isn't known; a status that couldn't be cleared doesn't matter here
 	}
-	if set.Folder == "" {
+	if set.Folder == "" || !free {
 		return nil
 	}
 
-	newest, err := a.copyTo(ctx, set.Folder)
+	newest, err := a.copyTo(ctx, run, set.Folder)
 	same, _ := onDataDisk(a.Config, set.Folder)
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -82,7 +104,9 @@ func (a *App) copyBackups(ctx context.Context) error {
 	}
 	sc.sameDisk = same
 	if err != nil {
-		a.backupFailed(secondCopyBackups, err)
+		if !run.noted { // the same try, already counted while it was stuck
+			a.backupFailed(secondCopyBackups, err)
+		}
 		return err
 	}
 	if newest == nil {
@@ -101,13 +125,16 @@ func (a *App) copyBackups(ctx context.Context) error {
 //
 // The newest must be copied whole. An older one the main folder can't supply any more, such as
 // one an older version left without all its files, is skipped.
-func (a *App) copyTo(ctx context.Context, folder string) (*snapshot, error) {
+func (a *App) copyTo(ctx context.Context, run *copyRun, folder string) (*snapshot, error) {
 	root, server, err := a.openSecondCopy(folder)
 	if err != nil {
+		a.secondSpaceMeasured(ctx, nil)
 		return nil, err
 	}
 	defer root.Close()
-	c := &copying{ctx: ctx, folder: folder, root: root, server: server, main: &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}}
+	c := &copying{ctx: ctx, run: run, folder: folder, root: root, server: server, main: &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}}
+	a.checkSecondSpace(c)
+	defer a.checkSecondSpace(c)
 	if err := c.removeUnfinished(); err != nil {
 		return nil, err
 	}
@@ -130,14 +157,15 @@ func (a *App) copyTo(ctx context.Context, folder string) (*snapshot, error) {
 	added := map[*backupKind]bool{}
 	for i, w := range all {
 		name := filepath.Base(w.path)
-		if i > 0 && (a.secondCopy.unusable[name] || c.has(name, w.info.Size())) {
+		_, unusable := a.secondCopy.unusable.Load(name)
+		if i > 0 && (unusable || c.has(name, w.info.Size())) {
 			continue
 		}
 		made, err := c.backup(w.snapshot)
 		var source *sourceError
 		if i > 0 && errors.As(err, &source) {
 			slog.Warn("an older backup can't be copied to the Second Copy: "+err.Error(), slog.String("backup", w.path))
-			a.secondCopy.unusable[name] = true
+			a.secondCopy.unusable.Store(name, true)
 			continue
 		}
 		if err != nil {
@@ -164,6 +192,7 @@ func (e *sourceError) Unwrap() error { return e.error }
 // copying is one round of copying into an open folder. Paths in root are relative to it.
 type copying struct {
 	ctx    context.Context
+	run    *copyRun // notes progress
 	folder string
 	root   *os.Root
 	server string
@@ -183,11 +212,18 @@ func (c *copying) mayWrite() error {
 	if found != c.server {
 		return errors.New("this server's marker file is gone from " + c.folder + ", so the copy stopped")
 	}
+	c.run.progress()
 	return nil
 }
 
-func (c *copying) has(path string, size int64) bool {
+func (c *copying) stat(path string) (fs.FileInfo, error) {
 	info, err := c.root.Stat(path)
+	c.run.progress()
+	return info, err
+}
+
+func (c *copying) has(path string, size int64) bool {
+	info, err := c.stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Size() == size
 }
 
@@ -289,7 +325,7 @@ func (c *copying) copyFile(from, to string) error {
 		return err
 	}
 	defer out.Close()
-	if _, err := io.Copy(out, untilDone{c.ctx, in}); err != nil {
+	if _, err := io.Copy(&steadyWriter{run: c.run, f: out}, untilDone{c.ctx, in}); err != nil {
 		return err
 	}
 	if err := out.Sync(); err != nil {

@@ -5,6 +5,7 @@ import { api, load, type Current } from './api.js';
 import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
 import { failingWords, failureReason, lastGood } from './backup-status.js';
+import { resetSpace, showSpaceOnDashboard } from './disk-space.js';
 import type { Account, AdminDevices, BackupsInfo, Health, Teams } from './types.js';
 
 const dashSay = messenger($('dash-msg'));
@@ -51,7 +52,7 @@ async function loadCounts(current: Current): Promise<void> {
   stat('teams', String(teams.teams.length), '');
 }
 
-/** Shows a warning only while backups or the Second Copy are failing. */
+/** Shows a warning only while backups or the Second Copy are failing, or a disk is too full for the next one. */
 async function loadBackupWarning(current: Current): Promise<void> {
   const info = await api<BackupsInfo>('GET', '/v1/admin/backups');
   if (!current()) return;
@@ -63,6 +64,7 @@ async function loadBackupWarning(current: Current): Promise<void> {
   $('copy-flag').hidden = !copy.failure;
   $('copy-flag-text').textContent = failingWords(copy) + ' Last good Second Copy: ' + lastGood(copy, false) + '.';
   $('copy-flag-reason').textContent = failureReason(copy);
+  showSpaceOnDashboard(info);
 }
 
 onReleases(list => {
@@ -81,5 +83,6 @@ export function resetDashboard(): void {
   for (const name of ['accounts', 'online', 'teams', 'updates']) stat(name, '…');
   $('backup-flag').hidden = true;
   $('copy-flag').hidden = true;
+  resetSpace();
   dashSay('');
 }

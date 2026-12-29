@@ -459,6 +459,16 @@ dialog p { margin: 6px 0; }
         <p id="copy-flag-reason"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+        <p id="space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
+      <div class="warning" id="copy-space-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+        <p id="copy-space-flag-text"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
 <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#203460"/><stop offset=".55" stop-color="#a3bcff"/><stop offset="1" stop-color="#445888"/></linearGradient>
@@ -814,6 +824,10 @@ dialog p { margin: 6px 0; }
           <p id="backup-warning-since"></p>
           <p id="backup-warning-reason"></p>
         </div>
+        <div class="warning" id="space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The backup disk is low on space</b></p>
+          <p id="space-warning-text"></p>
+        </div>
         <dl class="facts" id="backup-facts"></dl>
         <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
           <div class="setting">
@@ -836,6 +850,10 @@ dialog p { margin: 6px 0; }
           <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
           <p id="copy-warning-since"></p>
           <p id="copy-warning-reason"></p>
+        </div>
+        <div class="warning" id="copy-space-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy disk is low on space</b></p>
+          <p id="copy-space-warning-text"></p>
         </div>
         <div class="warning" id="copy-same-disk" role="status" hidden>
           <p class="row"><svg data-icon="alert"></svg><b>This folder is on the same disk as the live data</b></p>
@@ -1694,6 +1712,38 @@ function failureReason(status) {
     return status.failure ? 'Reason: ' + status.failure.reason : '';
 }
 
+// ---- web/admin/disk-space.ts
+// The warning that a disk is too full for the next backup: on the Dashboard and in the Backups card.
+function spaceWords(place, low) {
+    const disk = place === 'main' ? 'The backup folder\'s disk' : 'The Second Copy\'s disk';
+    const next = low.shared ? 'the next backup and its Second Copy need' : place === 'main' ? 'the next backup needs' : 'the next copy needs';
+    return disk + ' has ' + bytes(low.free) + ' free, and ' + next + ' about ' + bytes(low.needed) + '. Make room on it before the next backup. Low since ' + when(low.since) + '.';
+}
+/** Shows or hides one warning; its text goes in the paragraph named `box` + "-text". */
+function show(box, text) {
+    $(box).hidden = !text;
+    $(box + '-text').textContent = text;
+}
+const wordsFor = (info, place) => {
+    const low = info.low_space[place];
+    // On one shared disk, the backup folder's warning covers both.
+    if (place === 'second_copy' && low?.shared && info.low_space.main)
+        return '';
+    return low ? spaceWords(place, low) : '';
+};
+function showSpaceOnDashboard(info) {
+    show('space-flag', wordsFor(info, 'main'));
+    show('copy-space-flag', wordsFor(info, 'second_copy'));
+}
+function showSpaceInSettings(info) {
+    show('space-warning', wordsFor(info, 'main'));
+    show('copy-space-warning', wordsFor(info, 'second_copy'));
+}
+function resetSpace() {
+    for (const box of ['space-flag', 'copy-space-flag', 'space-warning', 'copy-space-warning'])
+        show(box, '');
+}
+
 // ---- web/admin/dashboard.ts
 // The Dashboard: the server's status and counts from its own data.
 const dashSay = messenger($('dash-msg'));
@@ -1738,7 +1788,7 @@ async function loadCounts(current) {
     stat('online', String(online), 'of ' + count(devices.devices.length, 'signed-in computer', 'signed-in computers'));
     stat('teams', String(teams.teams.length), '');
 }
-/** Shows a warning only while backups or the Second Copy are failing. */
+/** Shows a warning only while backups or the Second Copy are failing, or a disk is too full for the next one. */
 async function loadBackupWarning(current) {
     const info = await api('GET', '/v1/admin/backups');
     if (!current())
@@ -1751,6 +1801,7 @@ async function loadBackupWarning(current) {
     $('copy-flag').hidden = !copy.failure;
     $('copy-flag-text').textContent = failingWords(copy) + ' Last good Second Copy: ' + lastGood(copy, false) + '.';
     $('copy-flag-reason').textContent = failureReason(copy);
+    showSpaceOnDashboard(info);
 }
 onReleases(list => {
     const apps = new Set(list.map(r => r.app)).size;
@@ -1767,6 +1818,7 @@ function resetDashboard() {
         stat(name, '…');
     $('backup-flag').hidden = true;
     $('copy-flag').hidden = true;
+    resetSpace();
     dashSay('');
 }
 
@@ -2867,6 +2919,7 @@ function showSecondCopy(info, saved = false) {
     else {
         source.replaceChildren(h('small', { text: copy.source === 'env' ? 'From the server\'s setup file (SYNC_BACKUP_COPY_DIR).' : 'Default.' }));
     }
+    showSpaceInSettings(info);
     updateCopyButtons();
     window.clearTimeout(copyTimer);
     copyTimer = copy.running ? window.setTimeout(checkSecondCopy, COPY_CHECK_MS) : 0;

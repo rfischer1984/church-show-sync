@@ -295,6 +295,17 @@ export interface BackupsInfo {
   /** By place; main is the backup folder. */
   status: { main: BackupStatus; second_copy: BackupStatus };
   second_copy: SecondCopy;
+  /** The places whose disk is too full for the next backup. */
+  low_space: { main: SpaceWarning | null; second_copy: SpaceWarning | null };
+}
+
+/** A disk with less free than the next backup needs, in bytes. */
+export interface SpaceWarning {
+  since: number;
+  needed: number;
+  free: number;
+  /** The backup folder and the Second Copy are both on it, and `needed` is for the two together. */
+  shared: boolean;
 }
 
 /** The Second Copy's folder, empty when it's off. */
