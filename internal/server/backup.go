@@ -199,7 +199,8 @@ func prune(dir string, k *backupKind, keep int) error {
 }
 
 // Nightly is once an hour a check, and once a day the work: a nightly backup (when the newest
-// nightly one is a day old, there's none, or the last try failed) and housekeeping. Runs until stop is closed.
+// nightly one is a day old, there's none, or the last try failed) and housekeeping. Runs until
+// stop is closed.
 func Nightly(a *App, stop <-chan struct{}) {
 	for {
 		guarded("nightly backup", func() { nightlyOnce(a) })

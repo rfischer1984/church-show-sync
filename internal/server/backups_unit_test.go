@@ -253,3 +253,29 @@ func TestUnfinishedBackupIsRemovedNextDay(t *testing.T) {
 		t.Fatalf("old one there: %v, recent one there: %v", exists(old), exists(recent))
 	}
 }
+
+// `suite-sync user add` runs beside the server, which may be saving something at that moment,
+// such as how a backup went. The command waits its turn.
+func TestAddingAUserWaitsForAnotherProcessToSave(t *testing.T) {
+	a := testApp(t)
+	other, err := connect(a.Config.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		_, err := other.Exec("COMMIT")
+		saved <- err
+	}()
+	if _, err := CLIAddUser(a, "pat@x.org", "Pat", "x", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+}
