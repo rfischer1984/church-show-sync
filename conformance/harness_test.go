@@ -64,6 +64,8 @@ type T struct {
 	// addr over HTTP.
 	base   string
 	client *http.Client
+	// openFiles is how many files the server may have open. 0: as many as the tests.
+	openFiles int
 }
 
 func (s *T) url(uri string) string {
@@ -154,6 +156,9 @@ func (s *T) start() {
 	s.addr = freePort(s.t)
 	s.log = &logText{}
 	s.cmd = exec.Command(serverBin, "serve")
+	if s.openFiles > 0 {
+		s.cmd = exec.Command("sh", "-c", fmt.Sprintf(`ulimit -n %d; exec "$0" serve`, s.openFiles), serverBin)
+	}
 	s.cmd.Env = s.env()
 	s.cmd.Stdout, s.cmd.Stderr = s.log, s.log
 	if err := s.cmd.Start(); err != nil {

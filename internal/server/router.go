@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -140,7 +141,10 @@ func Router(a *App) http.Handler {
 	registerSetup(m, a)
 	registerTeamsAdmin(m, a)
 	registerAdminPages(m, a)
-	return m
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limitBodyTime(w, r, strangerBodyTime, 0)
+		m.ServeHTTP(w, r)
+	})
 }
 
 // registerApp is the routes that aren't only for the admin page.
@@ -157,7 +161,7 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	segs := requestSegments(r)
 	p := m.match(segs)
 	if p == nil {
-		writeError(w, &APIError{http.StatusNotFound, "There's nothing at that address."})
+		writeError(w, &APIError{http.StatusNotFound, nothingThere})
 		return
 	}
 	h := p.handlers[r.Method]
@@ -188,6 +192,8 @@ type APIError struct {
 func (e *APIError) Error() string { return e.Msg }
 
 func apiErr(code int, msg string) *APIError { return &APIError{code, msg} }
+
+const nothingThere = "There's nothing at that address."
 
 const internalError = "The sync server had a problem. Try again in a moment; if it keeps happening, tell the server's admin."
 
@@ -260,6 +266,9 @@ func decodeJSON(r *http.Request, v any, limit int64) error {
 		return apiErr(http.StatusRequestEntityTooLarge, "That request is too big.")
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, limit))
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return apiErr(http.StatusRequestTimeout, "The request took too long to arrive. Try again.")
+	}
 	if err != nil {
 		return apiErr(http.StatusRequestEntityTooLarge, "That request is too big.")
 	}
@@ -324,6 +333,7 @@ func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) 
 	if s == nil {
 		return nil, apiErr(http.StatusUnauthorized, "This device was signed out. Sign in again.")
 	}
+	callerSignedIn(r)
 	return s, nil
 }
 

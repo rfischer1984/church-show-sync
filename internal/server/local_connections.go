@@ -23,9 +23,12 @@ import (
 const LocalPort = 47811
 
 const (
-	// localAskTime is how long a computer gets to finish the TLS handshake, and then to send each
-	// request's headers. Bodies and answers can take longer: a big file or a held request does.
+	// localAskTime is how long a computer gets to finish the TLS handshake, then to send each
+	// request's headers, and then the body when it isn't signed in. Other bodies and all answers
+	// can take longer: a big file or a held request does.
 	localAskTime = 10 * time.Second
+	// localStallTime is how long a signed-in computer may send nothing in the middle of a body.
+	localStallTime = time.Minute
 	// localIdleTime is how long a connection stays open between requests.
 	localIdleTime = 2 * time.Minute
 )
@@ -56,6 +59,7 @@ type localListener struct {
 	id   *localIdentity
 	addr netip.AddrPort
 	ln   net.Listener
+	door *localDoor
 	srv  *http.Server
 	// endWaits ends the held requests.
 	endWaits context.CancelFunc
@@ -153,19 +157,20 @@ func (a *App) listenLocally() (*localListener, error) {
 		return nil, fmt.Errorf("The server can't listen on %s. Another program may be using that port. (%w)", where, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	on := &localListener{id: id, addr: ln.Addr().(*net.TCPAddr).AddrPort(), ln: ln, endWaits: cancel, srv: &http.Server{
+	on := &localListener{id: id, addr: ln.Addr().(*net.TCPAddr).AddrPort(), ln: ln, door: newLocalDoor(doorLimitsFor(openFiles())), endWaits: cancel, srv: &http.Server{
 		Handler:           LocalRouter(a),
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{id.cert}, MinVersion: tls.VersionTLS13},
 		Protocols:         new(http.Protocols),
 		ReadHeaderTimeout: localAskTime,
 		IdleTimeout:       localIdleTime,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ConnContext:       withLocalConn,
 		ErrorLog:          log.New(withoutHandshakes{}, "", 0),
 	}}
 	// One request at a time on each connection, as on the other listener.
 	on.srv.Protocols.SetHTTP1(true)
 	go func() {
-		err := on.srv.ServeTLS(ownNetworkOnly{ln}, "", "")
+		err := on.srv.ServeTLS(ownNetworkOnly{ln, on.door}, "", "")
 		a.local.mu.Lock()
 		defer a.local.mu.Unlock()
 		if a.local.on == on { // nobody turned it off; the next round starts it again
@@ -176,8 +181,8 @@ func (a *App) listenLocally() (*localListener, error) {
 	return on, nil
 }
 
-// endLocal stops listening and ends held requests now. The other requests that are running get
-// localEndTime. Call it with a.local.mu held.
+// endLocal stops listening, drops connections that haven't signed in and ends held requests now. The
+// other requests that are running get localEndTime. Call it with a.local.mu held.
 func (a *App) endLocal() {
 	on := a.local.on
 	if on == nil {
@@ -186,6 +191,7 @@ func (a *App) endLocal() {
 	a.local.on = nil
 	// Here and not only in Shutdown, so the port is free when this returns.
 	on.ln.Close()
+	on.door.close()
 	on.endWaits()
 	a.local.ending.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), localEndTime)
@@ -210,8 +216,11 @@ func (withoutHandshakes) Write(b []byte) (int, error) {
 // ------------------------------------------------------------------ who may connect
 
 // ownNetworkOnly hangs up on callers from outside the church's own network before TLS starts, so an
-// open port on a router doesn't publish the server.
-type ownNetworkOnly struct{ net.Listener }
+// open port on a router doesn't publish the server. The others go through the door.
+type ownNetworkOnly struct {
+	net.Listener
+	door *localDoor
+}
 
 func (l ownNetworkOnly) Accept() (net.Conn, error) {
 	for {
@@ -220,7 +229,10 @@ func (l ownNetworkOnly) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		if from, err := netip.ParseAddrPort(conn.RemoteAddr().String()); err == nil && onOwnNetwork(from.Addr()) {
-			return conn, nil
+			if c := l.door.admit(conn, from.Addr()); c != nil {
+				return c, nil
+			}
+			continue
 		}
 		conn.Close()
 	}
@@ -294,6 +306,7 @@ func LocalRouter(a *App) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("X-Forwarded-For")
 		r.Header.Del("CF-Connecting-IP")
+		limitBodyTime(w, r, localAskTime, localStallTime)
 		m.ServeHTTP(w, r)
 	})
 }

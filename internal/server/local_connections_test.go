@@ -73,7 +73,7 @@ func TestOnlyTheOwnNetworkMayConnect(t *testing.T) {
 		next := make(chan net.Conn, 1)
 		next <- caller{near, addr}
 		close(next)
-		conn, err := ownNetworkOnly{callers{next: next}}.Accept()
+		conn, err := ownNetworkOnly{callers{next: next}, newLocalDoor(doorLimitsFor(256))}.Accept()
 		if got := err == nil; got != welcome {
 			t.Errorf("%s: let in %v, want %v", from, got, welcome)
 		}
