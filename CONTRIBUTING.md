@@ -28,11 +28,10 @@ You need [Go](https://go.dev/dl/) 1.27 or newer.
 
 ```sh
 go build -o suite-sync ./cmd/suite-sync
-./suite-sync user add admin@example.org "Admin" --admin
-SYNC_ADDR=127.0.0.1:18099 ./suite-sync serve
+SYNC_ADDR=127.0.0.1:18099 SYNC_UPDATE_CHECK=0 ./suite-sync serve
 ```
 
-Open `http://127.0.0.1:18099/admin`. The server keeps its data in a folder named `data`. Use made-up accounts, never a copy of your church's data.
+Open `http://127.0.0.1:18099/admin` and make an admin with the Setup Code that the server printed. The server keeps its data in a folder named `data`. Use made-up accounts, never a copy of your church's data.
 
 ## Checks
 
@@ -49,6 +48,12 @@ If you change the admin page in `web/admin`, you also need [Node.js](https://nod
 ```sh
 npm ci
 npm run build:admin
+```
+
+To run your own code in Docker instead, with the same `.env` as in the README:
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 [docs/DEVELOPING.md](docs/DEVELOPING.md) explains how the code is laid out and what must stay compatible.

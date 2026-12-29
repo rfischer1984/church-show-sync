@@ -370,8 +370,9 @@ func folderNoun(n int) string {
 
 // lowerWords is a setting's value inside a sentence: "No limit" reads "no limit".
 func lowerWords(s string) string {
-	if s == "No limit" {
-		return "no limit"
+	switch s {
+	case "No limit", "On", "Off":
+		return strings.ToLower(s)
 	}
 	return s
 }

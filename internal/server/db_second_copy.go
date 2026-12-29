@@ -112,7 +112,8 @@ func secondCopyMarked(c *Conn, folder string) (bool, error) {
 // 0.24 doesn't have. It gets the live database's server ID, so the Second Copy goes on after the
 // restore, and its Second Copy folder and email settings, which would otherwise be off without
 // anyone noticing. A backup that has them keeps its own. The folders that were marked are added
-// either way, so an unplugged drive is still noticed.
+// either way, so an unplugged drive is still noticed. In the same way, an update check that was
+// turned off (update_check.go) stays off after a backup from before 0.25.
 func dbKeepBackupSettings(staged, live string) error {
 	if _, err := os.Stat(live); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -140,6 +141,10 @@ func dbKeepBackupSettings(staged, live string) error {
 				{"second_copy_marked", true, serverIDTables + "INSERT OR IGNORE INTO main.second_copy_marked SELECT * FROM live.second_copy_marked"},
 				{"second_copy", false, secondCopyTable + "INSERT INTO main.second_copy(id, folder, updated, updated_by) SELECT id, folder, updated, updated_by FROM live.second_copy"},
 				{"mail_settings", false, mailTable + "; INSERT INTO main.mail_settings SELECT * FROM live.mail_settings"},
+				// Whether the update check is on, for a backup from before there was one. Then its last
+				// check, so a restore doesn't ask again the same day.
+				{"update_check", false, settingsTable + "; INSERT OR IGNORE INTO main.server_settings SELECT * FROM live.server_settings WHERE key = 'update_check'"},
+				{"update_check", true, updateCheckTable + "; INSERT OR REPLACE INTO main.update_check SELECT * FROM live.update_check"},
 			} {
 				inLive, err := has("live.sqlite_master", t.name)
 				if err != nil {

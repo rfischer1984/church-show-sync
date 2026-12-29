@@ -105,7 +105,12 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .warning { border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--err) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
 .warning .row { color: var(--err); }
 .warning p + p { margin-top: 4px; }
-.card > .warning { margin: 10px 0; }
+.card > .warning, .card > .notice { margin: 10px 0; }
+
+/* News that needs no hurry */
+.notice { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
+.notice .row { color: var(--accent2); }
+.notice p + p, .notice p + div { margin-top: 4px; }
 
 /* Dashboard banner */
 .banner { position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 14px; padding: 34px 40px 30px; font-size: 20px; line-height: 1.4; }
@@ -508,6 +513,10 @@ dialog p { margin: 6px 0; }
       <div class="warning" id="email-flag" role="status" hidden>
         <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
         <p><a href="#settings/email">Open Email</a></p>
+      </div>
+      <div class="notice" id="version-flag" role="status" hidden>
+        <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+        <div id="version-flag-text"></div>
       </div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
@@ -1013,12 +1022,22 @@ dialog p { margin: 6px 0; }
         </fieldset>
         <div class="msg" id="cleanup-msg" role="status"></div>
       </article>
-      <article class="card">
-        <h2>Server</h2>
-        <dl class="facts">
-          <div><dt>Address</dt><dd id="settings-address"></dd></div>
-          <div><dt>Version</dt><dd data-version="plain"></dd></div>
-        </dl>
+      <article class="card" aria-labelledby="version-title">
+        <h2 id="version-title">Server</h2>
+        <div class="notice" id="version-notice" role="status" hidden>
+          <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+          <div id="version-notice-text"></div>
+        </div>
+        <dl class="facts" id="version-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="version-fields" aria-labelledby="version-title">
+          <div class="setting">
+            <label class="check"><input id="set-update-check" type="checkbox" aria-describedby="set-update-check-help set-update-check-source"> Check for new server versions</label>
+            <small class="help" id="set-update-check-help">Once a day, the server asks GitHub for the newest version. It sends nothing about your church, but GitHub sees the server's internet address. The server never updates itself.</small>
+            <div class="source" id="set-update-check-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="version-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="version-msg" role="status"></div>
       </article>
     </section>
   </main>
@@ -1822,6 +1841,31 @@ function resetSpace() {
         show(box, '');
 }
 
+// ---- web/admin/server-version.ts
+// The notice that a newer server version is out: on the Dashboard and in the Server card.
+/** Fills one notice, or hides it when there's nothing newer. */
+function showNotice(box, info) {
+    const newer = info.newer;
+    $(box).hidden = !newer;
+    $(box + '-text').replaceChildren(...newer ? [
+        h('p', { text: 'Version ' + newer.version + ' is out. This server runs ' + info.running + '.' }),
+        // noreferrer: GitHub isn't told this server's address.
+        h('p', {}, h('a', { text: 'See what changed', attrs: { href: newer.link, target: '_blank', rel: 'noopener noreferrer' } })),
+    ] : []);
+}
+function showVersionOnDashboard(info) {
+    showNotice('version-flag', info);
+}
+function showVersionInSettings(info) {
+    showNotice('version-notice', info);
+    $('version-facts').replaceChildren(fact('Address', location.host), fact('Version', info.running), fact('Last check that worked', info.last_worked ? when(info.last_worked) : 'None yet'));
+}
+function resetServerVersion() {
+    $('version-flag').hidden = true;
+    $('version-notice').hidden = true;
+    $('version-facts').replaceChildren();
+}
+
 // ---- web/admin/dashboard.ts
 // The Dashboard: the server's status and counts from its own data.
 const dashSay = messenger($('dash-msg'));
@@ -1844,7 +1888,7 @@ async function loadHealth() {
     status.textContent = online ? 'Online' : 'Can\'t reach the server';
     $('server-address').textContent = location.host;
     for (const box of document.querySelectorAll('[data-version]')) {
-        box.textContent = !version ? '' : box.dataset.version === 'plain' ? version : 'Version ' + version;
+        box.textContent = version && 'Version ' + version;
     }
 }
 function stat(name, value, note = '') {
@@ -1889,6 +1933,11 @@ async function loadEmailWarning(current) {
     if (current())
         $('email-flag').hidden = !info.failure;
 }
+async function loadServerVersion(current) {
+    const info = await api('GET', '/v1/admin/server-version');
+    if (current())
+        showVersionOnDashboard(info);
+}
 onReleases(list => {
     const apps = new Set(list.map(r => r.app)).size;
     stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -1898,6 +1947,7 @@ function showDashboard() {
     void load(dashSay, loadCounts);
     void load(dashSay, loadBackupWarning);
     void load(dashSay, loadEmailWarning);
+    void load(dashSay, loadServerVersion);
     void loadReleases();
 }
 function resetDashboard() {
@@ -1908,6 +1958,7 @@ function resetDashboard() {
     $('copy-flag').hidden = true;
     $('email-flag').hidden = true;
     resetSpace();
+    resetServerVersion();
     dashSay('');
 }
 
@@ -3110,6 +3161,7 @@ const settingCards = [
         { key: 'activity_days', input: 'set-activity' },
         { key: 'device_days', input: 'set-devices' },
     ]),
+    card('version', [{ key: 'update_check', input: 'set-update-check', onOff: true }]),
 ];
 /** The values the page last loaded, to tell what the admin changed. */
 let loadedSettings = {};
@@ -3119,6 +3171,8 @@ function fieldValue(field) {
     if (size?.none && $(size.none).checked)
         return 0;
     const box = $(field.input);
+    if (field.onOff)
+        return box.checked ? 1 : 0;
     const n = box.value.trim() === '' ? NaN : Number(box.value);
     const unit = size ? Number($(size.unit).value) : 1;
     return Number.isInteger(n) ? n * unit : NaN;
@@ -3155,7 +3209,10 @@ function showField(field, info, c) {
             $(size.none).checked = info.no_limit && info.value === 0;
         ticked = showNoLimit(size, box);
     }
-    box.value = ticked ? '' : String(shown);
+    if (field.onOff)
+        box.checked = info.value === 1;
+    else
+        box.value = ticked ? '' : String(shown);
     loadedSettings[field.key] = info.value;
     const source = $(field.input + '-source');
     if (info.source === 'saved') {
@@ -3239,13 +3296,13 @@ function showSettingsPage(page, touched) {
     }
     showStorage(page);
     showBackups(page.backups);
+    showVersionInSettings(page.server_version);
 }
 /** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
 function showSettings(path) {
     const user = me();
     $('settings-name').textContent = user?.name ?? '';
     $('settings-email').textContent = user?.email ?? '';
-    $('settings-address').textContent = location.host;
     passwordSay('');
     for (const c of settingCards)
         c.say('');

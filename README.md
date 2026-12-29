@@ -15,6 +15,7 @@ This is alpha software. Keep backups, and test an update on a weekday.
 - Has an admin page at `/admin` for users, teams, computers, shows, backups and storage limits.
 - Backs up its database and files every night, checks each backup, and can keep a Second Copy on another drive.
 - Emails the admins if backups fail, when you set up a mail server.
+- Tells admins when a newer version of the server is out.
 
 ## Set it up with Docker
 
@@ -24,35 +25,49 @@ You need:
 - A web address, such as `sync.example.org`, that points to that computer.
 - Ports 80 and 443 open from the internet to that computer.
 
+The server runs on Intel, AMD and ARM computers, including a 64-bit Raspberry Pi.
+
 Use a Linux computer if you can. On a Mac or Windows computer, Docker may show the server one address for every visitor. Then 50 wrong sign-ins from anyone can stop everyone from signing in for up to 15 minutes.
 
 Church Show only connects over HTTPS. The setup includes [Caddy](https://caddyserver.com/), which gets and renews the certificate for you.
 
-1. Download this project and open a terminal in its folder.
+1. Make a folder named `church-show-sync` and open a terminal in it.
 
-2. Copy the example settings file:
-
-   ```sh
-   cp .env.example .env
-   ```
-
-3. Open `.env` and replace `sync.example.org` with your address.
-
-4. Start the server. The first start takes a few minutes because Docker builds it.
+2. Download [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) into the folder:
 
    ```sh
-   docker compose up -d --build
+   curl -fLO https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml
    ```
 
-5. Make your admin account. The command prints a password.
+3. Make a file named `.env` in the same folder with this line. Use your own address.
 
    ```sh
-   docker compose exec sync suite-sync user add pat@example.org "Pat Lee" --admin
+   SYNC_DOMAIN=sync.example.org
    ```
 
-6. Open `https://<your address>/admin` and sign in. Change your password under Settings.
+4. Start the server:
+
+   ```sh
+   docker compose up -d
+   ```
+
+5. Find the Setup Code in the server's log. It looks like `ACDE-FGHJ-KMNP`. If there's more than one, use the newest.
+
+   ```sh
+   docker compose logs sync
+   ```
+
+6. Open `https://<your address>/admin` and make your admin account with the code.
 
 7. Add an account for each person under Users.
+
+Keep the folder and its name. Docker names the server's data after the folder, so a folder with another name starts an empty server. If you see the setup page when you expected your church's data, don't make an account. Check the folder first.
+
+You can also make the first admin with a command, which prints a password:
+
+```sh
+docker compose exec sync suite-sync user add pat@example.org "Pat Lee" --admin
+```
 
 If you already run a reverse proxy, remove the `caddy` service from `compose.yaml` and send your proxy to port 8099. Set `SYNC_TRUSTED_PROXIES` to your proxy's address.
 
@@ -126,15 +141,48 @@ The mail password isn't in backups, so on a new server type it again under Email
 
 ## Update
 
-Make a backup first. Download the new version of this project over the old folder, keep your `.env`, and run:
+The admin page says when a newer version of the server is out and links to what changed. The server never updates itself. Pick a weekday, and run these in the server's folder:
 
 ```sh
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
+
+Before a different version uses the database, the server makes a Safety Copy of it. If it can't, for example because the disk is full, it doesn't start and leaves the database as it was. `docker compose logs sync` says why. The server keeps the newest two Safety Copies in `safety-copies` in the data folder. They hold only the database, so they don't replace backups.
+
+### Update from 0.24.0a or older
+
+Those versions were built from this project's files. To change to the ready-made server and keep your data:
+
+1. Make a backup.
+2. Download the new [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) over the old one, **in the same folder**. If you changed the old file, make the same changes in the new one.
+3. Run `docker compose pull`, and then `docker compose up -d`.
+
+### Stay on one version, or go back
+
+Add the version to `.env`, and run `docker compose up -d`:
+
+```sh
+SYNC_VERSION=0.25.0a
+```
+
+Remove the line to follow the newest version again.
+
+You can go back one version unless the [changelog](CHANGELOG.md) says otherwise. Versions before 0.25.0a have no ready-made image.
+
+If the older version can't use the data, restore the Safety Copy. Everything saved since the update is then lost from the server. With the older version in `.env`:
+
+```sh
+docker compose stop sync
+docker compose run --rm sync restore /data/safety-copies/<file name>
+docker compose up -d
+```
+
+The file name is on the admin page under Settings, and in the server's log from the update.
 
 ## Settings
 
-Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits and the Second Copy folder on the admin page, and a value saved there wins.
+Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits, the Second Copy folder and the update check on the admin page, and a value saved there wins.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -147,6 +195,8 @@ Set these under `environment` in `compose.yaml`. An admin can also change the st
 | `SYNC_BACKUP_DIR` | `backups` in the data folder | Where nightly backups go |
 | `SYNC_BACKUP_COPY_DIR` | none | Folder for the Second Copy, on another disk |
 | `SYNC_BACKUP_KEEP` | `7` | How many nightly backups to keep |
+| `SYNC_UPDATE_CHECK` | on | Set to `0` so the server doesn't ask GitHub once a day whether a newer version is out |
+| `SYNC_UPDATE_URL` | GitHub's address | Where to ask instead, for people who publish their own copy of the server |
 | `SYNC_RELEASE_KEYS` | none | Public keys allowed to sign app updates, separated by commas |
 
 `SYNC_RELEASE_KEYS` and the admin page's Updates page are for people who build and publish their own copy of Church Show. Most churches can ignore them.

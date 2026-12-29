@@ -28,6 +28,7 @@ Churches don't update every computer on the same day. A new server has to work w
 
 - Don't rename or remove a route or a field in an answer. You can add new ones.
 - Don't edit an existing database migration. Add a new one.
+- Keep the version before able to use the data, so a church can go back. If a change can't, say so at the top of its changelog entry.
 - Don't change how items are written as JSON (`serde.go`). A small difference makes unchanged items look changed on every computer.
 - Don't change the signed text in `releases.go`, or the `suite-sync release v1` and `suite-sync bundle v1` labels. Installed apps check them.
 
@@ -38,3 +39,20 @@ A computer can ask to be told when there's something new (`GET /v1/wait`, in `in
 ## Tests
 
 `go test ./...` runs everything. The tests in `conformance` build the program, start it on a free port with a temporary data folder, and remove it afterwards. Set `SERVER_BIN` to test a program you already built.
+
+`tools/try-image.sh` tries a Docker image as a church would use it: a new server, a restart, an update from the version before and going back. GitHub runs it on every pull request.
+
+## Publish a version
+
+Only the maintainer can do this. `.github/workflows/publish.yml` does the work.
+
+1. Set the version in `internal/server/lib.go` and the changelog. In `tools/build-before.sh`, name the commit of the version before.
+2. Push the work to a branch named `trial/<something>`. GitHub tests it, builds the image and tries it on Intel and ARM. The image is tagged `test-<hash of the source files>`, and nobody is told about it.
+3. Merge the work into `main`.
+4. On GitHub, draft a release with a new tag, `v` and the version, such as `v0.25.0a`. Leave **Set as a pre-release** off, or servers won't hear about it. Choose **Publish release**.
+
+If the merged files are exactly the ones that were tried, that same image gets the version number and `latest`. Otherwise a new one is built and tried first. The last step adds `compose.yaml` to the release. Servers tell their admins about a version only when its release has that file.
+
+A published version number is never used again for another image. To fix one, publish a new version.
+
+The `Dockerfile` pins its two base images by digest. Move them on when you update Go or prepare a version, with the digests from `docker buildx imagetools inspect <image>`.
