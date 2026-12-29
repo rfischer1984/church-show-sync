@@ -140,6 +140,10 @@ function showBackups(info: BackupsInfo): void {
     fact('Last weekly check', info.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'),
     fact('Backup folder', info.folder),
   );
+  $('safety-copies').hidden = !info.safety_copies.length;
+  $('safety-list').replaceChildren(...info.safety_copies.map(copy => h('li', {},
+    when(copy.created) + ', from ' + (copy.from === 'unknown' ? 'an older version' : copy.from) + ' to ' + copy.to + ' (' + bytes(copy.size) + ')',
+    h('div', { className: 'who', text: copy.path }))));
   $('backup-warning').hidden = !status.failure;
   $('backup-warning-since').textContent = failingWords(status);
   $('backup-warning-reason').textContent = failureReason(status);
@@ -240,6 +244,8 @@ export function resetSettings(): void {
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();
+  $('safety-copies').hidden = true;
+  $('safety-list').replaceChildren();
   $('backup-warning').hidden = true;
   $('files-warning').hidden = true;
   $('troubled-files').replaceChildren();

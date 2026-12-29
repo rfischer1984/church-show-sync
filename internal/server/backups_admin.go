@@ -46,6 +46,8 @@ type BackupsInfo struct {
 	SecondCopy SecondCopyInfo               `json:"second_copy"`
 	// LowSpace is the places whose disk is too full for the next backup, null for the others.
 	LowSpace map[backupPlace]*SpaceWarning `json:"low_space"`
+	// SafetyCopies aren't Backups: they hold no uploaded files (safety_copy.go). Newest first.
+	SafetyCopies []SafetyCopy `json:"safety_copies"`
 }
 
 // BackupMade is Back Up Now's answer: the new backup and the list after it.
@@ -89,7 +91,7 @@ func backupsInfo(a *App) BackupsInfo {
 	for i := range files {
 		files[i].Check = status[mainBackups].backupCheck(files[i].Name)
 	}
-	return BackupsInfo{Folder: a.Config.BackupDir, Files: files, Running: a.backingUp.Load(), Checking: a.checking.Load(), Status: status, SecondCopy: secondCopyInfo(a), LowSpace: a.lowSpace()}
+	return BackupsInfo{Folder: a.Config.BackupDir, Files: files, Running: a.backingUp.Load(), Checking: a.checking.Load(), Status: status, SecondCopy: secondCopyInfo(a), LowSpace: a.lowSpace(), SafetyCopies: safetyCopies(a.Config.DBPath())}
 }
 
 func adminBackups(a *App, w http.ResponseWriter, r *http.Request) error {
