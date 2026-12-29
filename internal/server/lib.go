@@ -269,6 +269,8 @@ type App struct {
 	settings settingsCache
 	// backingUp is true while a backup runs (runBackup), nightly or Back Up Now.
 	backingUp atomic.Bool
+	// backupStatus is whether backups are working (backup_status.go).
+	backupStatus backupStatuses
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).
 	housekept time.Time
 }

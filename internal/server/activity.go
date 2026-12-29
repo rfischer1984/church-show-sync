@@ -523,6 +523,12 @@ var storedKinds = map[string]storedKind{
 	storedEmailOff: {"settings", settingsLink, func(d *activityDetail) string {
 		return d.By + " turned email off"
 	}},
+	storedBackupFailed: {"backup", settingsLink, func(d *activityDetail) string {
+		return "Backups started failing: " + d.Reason
+	}},
+	storedBackupRecovered: {"backup", settingsLink, func(d *activityDetail) string {
+		return "Backups are working again: " + d.File
+	}},
 }
 
 func noLink(*activityDetail) string       { return "" }

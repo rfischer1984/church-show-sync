@@ -334,6 +334,7 @@ func TestBackUpNowListAndDownload(t *testing.T) {
 		eq(t, get(r.V, "running"), false)
 		return arr(get(r.V, "files"))
 	}
+	s.firstBackup()
 	before := list() // the one the server made when it started
 	eq(t, len(before), 1)
 

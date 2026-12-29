@@ -14,7 +14,7 @@ package server
 //   - release: app releases published.
 //   - stored: activity_events, the Go server's own record of Service Mode starting and ending,
 //     the admin signing out a computer, changing a setting, and backing up or downloading a
-//     backup from the Settings page.
+//     backup from the Settings page, and of backups starting to fail and working again.
 //
 // The SQL never selects a library item's body; only a shared folder's own name is read
 // (folderName), from the share's copy of the folder.
@@ -72,6 +72,9 @@ const (
 	// Settings page, Email (mail_settings.go).
 	storedEmailChanged = "email-changed"
 	storedEmailOff     = "email-off"
+	// Backups starting to fail, and working again (db_backup_status.go).
+	storedBackupFailed    = "backup-failed"
+	storedBackupRecovered = "backup-recovered"
 )
 
 // activityDetail is an activity_events row's detail. Names are kept as they were then, so
@@ -100,6 +103,8 @@ type activityDetail struct {
 	// A backup: its file name and size.
 	File  string `json:"file,omitempty"`
 	Bytes int64  `json:"bytes,omitempty"`
+	// Why a backup failed.
+	Reason string `json:"reason,omitempty"`
 	// Stop Sharing: the shared space and the folders' names.
 	Space   ID       `json:"space,omitempty"`
 	Folders []string `json:"folders,omitempty"`

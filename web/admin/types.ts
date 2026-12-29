@@ -279,11 +279,21 @@ export interface BackupFile {
   manual: boolean;
 }
 
+/** How backups to one place are going. */
+export interface BackupStatus {
+  /** When the newest complete backup was made. */
+  last_good: number | null;
+  /** Set while the newest try failed. */
+  failure: { since: number; tries: number; reason: string } | null;
+}
+
 export interface BackupsInfo {
   folder: string;
   /** Newest first. */
   files: BackupFile[];
   running: boolean;
+  /** By place; main is the backup folder. */
+  status: { main: BackupStatus };
 }
 
 export interface SettingsPage {
