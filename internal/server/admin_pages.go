@@ -1,7 +1,7 @@
 package server
 
 // Routes behind the admin page's Devices, Shows, Service Mode (service_mode.go), Sync Activity
-// (activity.go) and Settings (settings.go, backups_admin.go) pages. They
+// (activity.go) and Settings (settings.go, mail_settings.go, backups_admin.go) pages. They
 // answer only an admin signed in on the admin page itself (requireAdminPage), and they read
 // nothing from personal libraries beyond whether an account has one. The Rust server doesn't have these routes.
 
@@ -22,6 +22,9 @@ func registerAdminPages(m *Mux, a *App) {
 	m.Route(a, "GET /v1/admin/activity", adminActivity)
 	m.Route(a, "GET /v1/admin/settings", adminSettings)
 	m.Route(a, "PUT /v1/admin/settings", adminSettingsSave)
+	m.Route(a, "GET /v1/admin/email", adminEmail)
+	m.Route(a, "PUT /v1/admin/email", adminEmailSave)
+	m.Route(a, "POST /v1/admin/email/test", adminEmailTest)
 	m.Route(a, "GET /v1/admin/backups", adminBackups)
 	m.Route(a, "POST /v1/admin/backups", adminBackupNow)
 	m.Route(a, "GET /v1/admin/backups/{name}", adminBackupDownload)

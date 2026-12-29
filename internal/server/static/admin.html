@@ -808,6 +808,39 @@ dialog p { margin: 6px 0; }
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
       </article>
+      <article class="card" aria-labelledby="email-title">
+        <h2 id="email-title">Email</h2>
+        <p class="muted">The server can send email through your church's mail server. To turn email off, empty the mail server box and save.</p>
+        <fieldset class="team-fields setting-fields" id="email-fields" aria-labelledby="email-title">
+          <div class="narrow">
+            <label for="email-host">Mail server</label>
+            <input id="email-host" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="253" placeholder="smtp.example.org">
+            <label for="email-port">Port</label>
+            <input id="email-port" type="number" inputmode="numeric" min="1" max="65535" step="1">
+            <label for="email-security">Security</label>
+            <select id="email-security" aria-describedby="email-security-help">
+              <option value="tls">TLS</option>
+              <option value="starttls">STARTTLS</option>
+              <option value="none">None (only for a mail server on the same computer)</option>
+            </select>
+            <small class="help" id="email-security-help">Port 465 usually needs TLS, and port 587 STARTTLS.</small>
+            <label for="email-user">User name</label>
+            <input id="email-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" aria-describedby="email-user-help">
+            <small class="help" id="email-user-help">Leave this empty if the mail server needs no sign-in.</small>
+            <label for="email-password">Password</label>
+            <input id="email-password" type="password" autocomplete="new-password" aria-describedby="email-password-help">
+            <small class="help" id="email-password-help"></small>
+            <label for="email-from">From address</label>
+            <input id="email-from" type="email" autocomplete="off" maxlength="320" placeholder="sync@example.org">
+          </div>
+          <div class="setting"><div class="source" id="email-source"></div></div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="email-save" disabled>Save</button>
+            <button type="button" id="email-test" disabled><span id="email-test-label">Send Test Email</span></button>
+          </div>
+        </fieldset>
+        <div class="msg" id="email-msg" role="status"></div>
+      </article>
       <article class="card" aria-labelledby="service-timing-title">
         <h2 id="service-timing-title">Service Mode timing</h2>
         <p class="muted">A change applies the next time Service Mode starts. A Service Mode that's on now keeps its end time.</p>
@@ -2595,9 +2628,110 @@ $('activity-export').addEventListener('click', () => {
     });
 });
 
+// ---- web/admin/email.ts
+// Settings, Email: the church's mail server, so the server can email its admins, and Send
+// Test Email.
+const emailUrl = '/v1/admin/email';
+const emailBox = $('email-msg');
+const emailSay = messenger(emailBox);
+const emailRequests = newest();
+const mailHostInput = $('email-host');
+const mailPortInput = $('email-port');
+const mailSecurity = $('email-security');
+const mailUserInput = $('email-user');
+const mailPasswordInput = $('email-password');
+const mailFromInput = $('email-from');
+const emailControls = [mailHostInput, mailPortInput, mailSecurity, mailUserInput, mailPasswordInput, mailFromInput];
+/** The settings the page last loaded, to tell what the admin changed. */
+let loadedEmail = null;
+function emailChanged() {
+    const was = loadedEmail;
+    return was !== null && (mailHostInput.value.trim() !== was.host || mailPortInput.value !== String(was.port)
+        || mailSecurity.value !== was.security || mailUserInput.value.trim() !== was.user
+        || mailPasswordInput.value !== '' || mailFromInput.value.trim() !== was.from);
+}
+/** Save works once something changed; the test uses the saved settings, so only while nothing did. */
+function updateEmailButtons() {
+    const changed = emailChanged();
+    $('email-save').disabled = !changed;
+    $('email-test').disabled = changed || !loadedEmail?.host;
+}
+function fillEmail(info) {
+    loadedEmail = info;
+    mailHostInput.value = info.host;
+    mailPortInput.value = String(info.port);
+    mailSecurity.value = info.security;
+    mailUserInput.value = info.user;
+    mailPasswordInput.value = '';
+    mailFromInput.value = info.from;
+    $('email-password-help').textContent = info.password_saved
+        ? 'Saved. Leave this empty to keep it. Type it again if you change the mail server, port or user name.'
+        : info.user ? 'The password isn\'t saved for this mail server. Type it again.' : 'It\'s never shown again and isn\'t in backups.';
+    $('email-source').replaceChildren(info.updated
+        ? h('small', { text: 'Set here' + (info.updated_by ? ' by ' + info.updated_by : '') + ', ' + when(info.updated) + '.' })
+        : h('small', { text: 'Email isn\'t set up. Everything else works without it.' }));
+    updateEmailButtons();
+}
+/** Loads the card. Changes the admin hasn't saved stay. */
+function showEmail() {
+    emailSay('');
+    const still = emailRequests.next();
+    void load(emailSay, async (current) => {
+        const info = await api('GET', emailUrl);
+        if (current() && still() && !emailChanged())
+            fillEmail(info);
+    });
+}
+function resetEmail() {
+    emailRequests.drop();
+    loadedEmail = null;
+    emailSay('');
+    for (const control of emailControls)
+        control.value = '';
+    $('email-password-help').textContent = '';
+    $('email-source').replaceChildren();
+    updateEmailButtons();
+}
+for (const control of emailControls)
+    control.addEventListener('input', updateEmailButtons);
+$('email-save').addEventListener('click', () => {
+    void adminAction('email-fields', emailSay, async (current) => {
+        const host = mailHostInput.value.trim();
+        const port = Number(mailPortInput.value);
+        if (host && (mailPortInput.value.trim() === '' || !Number.isInteger(port))) {
+            mailPortInput.focus();
+            throw new Error('Type a whole number in Port.');
+        }
+        const info = await api('PUT', emailUrl, {
+            host, port: Number.isInteger(port) ? port : 0, security: mailSecurity.value, user: mailUserInput.value.trim(),
+            password: mailPasswordInput.value || undefined, from: mailFromInput.value.trim(),
+        });
+        if (!current())
+            return;
+        emailRequests.drop();
+        fillEmail(info);
+        sayOk(emailBox, info.host ? 'Saved. Send a test email to check that it works.' : 'Email is off.');
+    });
+});
+$('email-test').addEventListener('click', () => {
+    void adminAction('email-fields', emailSay, async (current) => {
+        const label = $('email-test-label');
+        label.textContent = 'Sending…';
+        try {
+            const sent = await api('POST', emailUrl + '/test');
+            if (current())
+                sayOk(emailBox, 'Sent to ' + sent.sent_to + '. If it doesn\'t arrive in a few minutes, check the junk folder.');
+        }
+        finally {
+            label.textContent = 'Send Test Email';
+        }
+    });
+});
+
 // ---- web/admin/settings.ts
 // Settings: who is signed in, signing out, changing the admin's own password, and the server's
-// settings (storage limits, backups, Service Mode timing, cleanup times), one card each.
+// settings (storage limits, backups, Service Mode timing, cleanup times), one card each. The
+// Email card is in email.ts.
 const passwordMsg = $('password-msg');
 const passwordSay = messenger(passwordMsg);
 const settingsUrl = '/v1/admin/settings';
@@ -2726,6 +2860,7 @@ function showSettings() {
     passwordSay('');
     for (const c of settingCards)
         c.say('');
+    showEmail();
     const still = settingsRequests.next();
     void load(storageCard.say, async (current) => {
         const page = await api('GET', settingsUrl);
@@ -2746,6 +2881,7 @@ function resetSettings() {
         }
         $(c.save).disabled = true;
     }
+    resetEmail();
     $('storage-use').replaceChildren();
     $('backup-facts').replaceChildren();
     $('backup-list').replaceChildren();

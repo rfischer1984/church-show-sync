@@ -1,9 +1,11 @@
 // Settings: who is signed in, signing out, changing the admin's own password, and the server's
-// settings (storage limits, backups, Service Mode timing, cleanup times), one card each.
+// settings (storage limits, backups, Service Mode timing, cleanup times), one card each. The
+// Email card is in email.ts.
 
 import { $, actionButton, fact, h, messenger, sayOk, table, type Say } from './dom.js';
 import { adminAction, api, downloadFile, errorText, load, me, newest } from './api.js';
 import { openDialog } from './dialog.js';
+import { resetEmail, showEmail } from './email.js';
 import { bytes, when } from './format.js';
 import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage } from './types.js';
 
@@ -170,6 +172,7 @@ export function showSettings(): void {
   $('settings-address').textContent = location.host;
   passwordSay('');
   for (const c of settingCards) c.say('');
+  showEmail();
   const still = settingsRequests.next();
   void load(storageCard.say, async current => {
     const page = await api<SettingsPage>('GET', settingsUrl);
@@ -190,6 +193,7 @@ export function resetSettings(): void {
     }
     $<HTMLButtonElement>(c.save).disabled = true;
   }
+  resetEmail();
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();

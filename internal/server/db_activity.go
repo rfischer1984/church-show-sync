@@ -69,6 +69,9 @@ const (
 	storedSettingCleared = "setting-cleared"
 	storedBackupNow      = "backup-now"
 	storedBackupDownload = "backup-download"
+	// Settings page, Email (mail_settings.go).
+	storedEmailChanged = "email-changed"
+	storedEmailOff     = "email-off"
 )
 
 // activityDetail is an activity_events row's detail. Names are kept as they were then, so

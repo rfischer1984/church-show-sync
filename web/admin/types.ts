@@ -292,6 +292,20 @@ export interface SettingsPage {
   backups: BackupsInfo;
 }
 
+/** The email settings. The password is never sent to the page. */
+export interface EmailInfo {
+  /** Empty when email isn't set up. */
+  host: string;
+  port: number;
+  security: 'tls' | 'starttls' | 'none';
+  /** Empty for a mail server that needs no sign-in. */
+  user: string;
+  from: string;
+  password_saved: boolean;
+  updated?: number;
+  updated_by?: string;
+}
+
 export interface BackupMade {
   backup: BackupFile;
   backups: BackupsInfo;
