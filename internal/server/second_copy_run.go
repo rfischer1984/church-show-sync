@@ -107,7 +107,7 @@ func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 	}
 
 	doubtful := a.BackupStatus(secondCopyBackups).doubtful()
-	newest, settled, err := a.copyTo(ctx, run, set.Folder, doubtful)
+	newest, settled, repairs, err := a.copyTo(ctx, run, set.Folder, doubtful)
 	same, _ := onDataDisk(a.Config, set.Folder)
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -129,6 +129,7 @@ func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 		a.backupWorked(secondCopyBackups, filepath.Base(newest.path), made, fileReview{looked: settled})
 		slog.Info("Second Copy saved: " + filepath.Join(set.Folder, filepath.Base(newest.path)))
 	}
+	a.repairTried(secondCopyBackups, repairs)
 	return nil
 }
 
@@ -139,14 +140,15 @@ func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 // one an older version left without all its files, is skipped. A Lost File is left out of both.
 //
 // doubtful are files in the folder known to be damaged; settled are those with a good copy now.
-func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful hashSet) (newest *storedBackup, settled hashSet, err error) {
+// repairs is how putting back what the weekly check couldn't went.
+func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful hashSet) (newest *storedBackup, settled hashSet, repairs repairTry, err error) {
 	c, err := a.openCopyFolder(ctx, run, folder)
 	if err != nil {
 		a.secondSpaceMeasured(ctx, nil)
 		if ctx.Err() == nil {
 			a.secondCopySearched(nil, nil) // it isn't available, so the lost files are lost
 		}
-		return nil, nil, err
+		return nil, nil, repairs, err
 	}
 	defer c.root.Close()
 	c.doubtful = doubtful
@@ -154,7 +156,7 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 	defer a.checkSecondSpace(c)
 	c.rescueLost()
 	if err := c.removeUnfinished(); err != nil {
-		return nil, nil, err
+		return nil, nil, repairs, err
 	}
 
 	type wanted struct {
@@ -162,14 +164,29 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 		kind *backupKind
 	}
 	var all []wanted
+	names, err := c.backupNames()
+	if err != nil {
+		return nil, nil, repairs, err
+	}
 	for _, k := range backupKinds {
 		kept := slices.DeleteFunc(backupsIn(a.Config.BackupDir, k), func(s storedBackup) bool { return s.info == nil || !s.info.Mode().IsRegular() })
-		for _, s := range kept[max(len(kept)-k.keep(a), 0):] {
-			all = append(all, wanted{s, k})
+		if len(kept) == 0 {
+			continue
+		}
+		// With what's there already, some may be more than are kept.
+		both := slices.Clone(names)
+		for _, s := range kept {
+			both = append(both, filepath.Base(s.path))
+		}
+		gone := k.surplusNames(both, k.keep(a))
+		for i, s := range kept {
+			if newest := i == len(kept)-1; newest || !slices.Contains(gone, filepath.Base(s.path)) {
+				all = append(all, wanted{s, k})
+			}
 		}
 	}
 	if len(all) == 0 {
-		return nil, nil, nil
+		return nil, nil, repairs, nil
 	}
 	slices.SortStableFunc(all, func(x, y wanted) int { return y.modified().Compare(x.modified()) })
 	added := map[*backupKind]bool{}
@@ -187,7 +204,7 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, repairs, err
 		}
 		added[w.kind] = added[w.kind] || made
 	}
@@ -199,7 +216,10 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 			slog.Error("Second Copy saved, but removing older backups there failed: "+err.Error(), slog.String("folder", folder))
 		}
 	}
-	return &all[0].storedBackup, c.settled, nil
+	if repairs, err = c.repair(); err != nil {
+		return nil, nil, repairs, err
+	}
+	return &all[0].storedBackup, c.settled, repairs, nil
 }
 
 // sourceError: the main backup folder doesn't have what a backup needs.
@@ -484,30 +504,52 @@ func (c *copyFolder) removeUnfinished() error {
 // prune removes kind k's oldest backups beyond keep. It goes by the time in the name, because a
 // drive may not keep file times.
 func (c *copyFolder) prune(k *backupKind, keep int) error {
-	entries, err := c.list()
+	names, err := c.backupNames()
 	if err != nil {
 		return err
 	}
+	for _, name := range k.surplusNames(names, keep) {
+		if err := c.mayWrite(); err != nil {
+			return err
+		}
+		if err := c.root.Remove(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// backupNames is every backup in the folder, of every kind.
+func (c *copyFolder) backupNames() (names []string, err error) {
+	entries, err := c.list()
+	for _, e := range entries {
+		ours := slices.ContainsFunc(backupKinds, func(k *backupKind) bool { _, ok := k.made(e.Name()); return ok })
+		if ours && e.Type().IsRegular() {
+			names = append(names, e.Name())
+		}
+	}
+	return names, err
+}
+
+// surplusNames is surplus for backups known by their names, in any order. Other kinds are left out.
+func (k *backupKind) surplusNames(names []string, keep int) []string {
 	type named struct {
 		name string
 		made [2]int
 	}
 	var all []named
-	for _, e := range entries {
-		if made, ok := k.made(e.Name()); ok && e.Type().IsRegular() {
-			all = append(all, named{e.Name(), made})
+	for _, name := range names {
+		if made, ok := k.made(name); ok {
+			all = append(all, named{name, made})
 		}
 	}
 	slices.SortFunc(all, func(x, y named) int { return slices.Compare(y.made[:], x.made[:]) })
-	for _, n := range all[min(keep, len(all)):] {
-		if err := c.mayWrite(); err != nil {
-			return err
-		}
-		if err := c.root.Remove(n.name); err != nil {
-			return err
-		}
+	all = slices.Compact(all)
+	var out []string
+	for _, n := range surplus(k, all, keep, func(n named) int64 { return int64(n.made[0]) }) {
+		out = append(out, n.name)
 	}
-	return nil
+	return out
 }
 
 // made is the time in a backup's name, and its number among those of the same second.

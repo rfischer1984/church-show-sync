@@ -11,6 +11,7 @@ package server
 import (
 	"cmp"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 )
@@ -26,7 +27,7 @@ var backupPlaces = []backupPlace{mainBackups, secondCopyBackups}
 // placeWords is what admins read about a place: is starts a sentence that ends with "failing" or
 // "working again", lastGood and disk go with a time and a size, and fix is what to do.
 type placeWords struct {
-	is, started, lastGood, fix, disk, next string
+	is, started, lastGood, fix, disk, next, cantRepair string
 }
 
 var wordsFor = map[backupPlace]placeWords{
@@ -34,11 +35,13 @@ var wordsFor = map[backupPlace]placeWords{
 		is: "Backups are", started: "Backups started failing", lastGood: "Last good backup: ",
 		fix:  "Fix the cause, then press Back Up Now on the admin page to check. The server also tries again every hour.",
 		disk: "The backup disk", next: "the next backup needs",
+		cantRepair: "a file couldn't be put back in the backup folder",
 	},
 	secondCopyBackups: {
 		is: "The Second Copy is", started: "The Second Copy started failing", lastGood: "Last good Second Copy: ",
 		fix:  "Check that the drive is connected and has room. The server tries again every hour.",
 		disk: "The Second Copy disk", next: "the next copy needs",
+		cantRepair: "a file couldn't be put back in the Second Copy",
 	},
 }
 
@@ -48,6 +51,8 @@ var wordsFor = map[backupPlace]placeWords{
 type BackupStatus struct {
 	LastGood *int64         `json:"last_good"`
 	Failure  *BackupFailure `json:"failure"`
+	// Repair is null unless files couldn't be put back in the folder. Good backups don't end it.
+	Repair *RepairFailure `json:"repair"`
 	// LastCheck is when every backed-up file was last reread (the weekly check).
 	LastCheck *int64 `json:"last_check"`
 	// Lost are the Lost Files, and BackupOnly the files gone or damaged in the live data that
@@ -104,6 +109,11 @@ func (s *BackupStatus) reviewed(r fileReview, doubtful hashSet, search bool) {
 		s.Lost[i].Searching = search && !known[s.Lost[i].Hash]
 	}
 	s.Damaged = slices.DeleteFunc(doubtful.sorted(), func(h BlobHash) bool { return r.looked[h] })
+	lost := hashSet{}
+	for _, f := range r.lost {
+		lost[f.Hash] = true
+	}
+	s.repaired(func(file string) bool { return r.looked[BlobHash(file)] && !lost[BlobHash(file)] })
 }
 
 // BackupFailure is a run of failed tries: when it began, how many so far, and why the newest
@@ -112,6 +122,44 @@ type BackupFailure struct {
 	Since  int64  `json:"since"`
 	Tries  int64  `json:"tries"`
 	Reason string `json:"reason"`
+}
+
+// RepairFailure is a run of failed tries to put good copies back in a backup folder. Files are the
+// ones that are left: hashes of uploaded files, and names of backups.
+type RepairFailure struct {
+	BackupFailure
+	Files []string `json:"files"`
+}
+
+// again is one more failed try, also the first one.
+func (f BackupFailure) again(reason error) BackupFailure {
+	if f.Tries == 0 {
+		f.Since = now()
+	}
+	f.Tries++
+	f.Reason = reason.Error()
+	return f
+}
+
+// trouble is what an admin is warned of: backups that fail, or else repairs that do.
+func (s BackupStatus) trouble() *BackupFailure {
+	if s.Failure == nil && s.Repair != nil {
+		return &s.Repair.BackupFailure
+	}
+	return s.Failure
+}
+
+// repaired takes files off the ones to repair, and ends the failure with the last one.
+func (s *BackupStatus) repaired(done func(file string) bool) {
+	if s.Repair == nil {
+		return
+	}
+	next := *s.Repair
+	if next.Files = slices.DeleteFunc(slices.Clone(next.Files), done); len(next.Files) > 0 {
+		s.Repair = &next
+	} else {
+		s.Repair = nil
+	}
 }
 
 // backupStatuses holds the newest status of each place. unsaved marks one the database
@@ -213,13 +261,71 @@ func (a *App) backupFailed(place backupPlace, reason error) {
 	a.backupStatus.mu.Lock()
 	defer a.backupStatus.mu.Unlock()
 	next := a.backupStatus.current(a.DB, place)
-	failure := BackupFailure{Since: now()}
+	var failure BackupFailure
 	if next.Failure != nil {
 		failure = *next.Failure
 	}
-	failure.Tries++
-	failure.Reason = reason.Error()
+	failure = failure.again(reason)
 	next.Failure = &failure
+	a.backupStatus.set(a.DB, place, next, "")
+	a.emails.look()
+}
+
+// repairTry is how one try to put files back in a backup folder went. Files are named as in
+// RepairFailure.
+type repairTry struct {
+	tried map[string]bool
+	// failed are the ones that couldn't be written, and err why. The others that were tried are
+	// in place, or nothing needs them.
+	failed []string
+	err    error
+	// checked is what's known now about backups in the folder.
+	checked map[string]checkResult
+}
+
+func (r *repairTry) fail(file string, err error) {
+	r.failed, r.err = append(r.failed, file), err
+}
+
+// keepUntried is for a backup that couldn't be read: it may need the uploaded files that no other
+// one does, so they stay on the list.
+func (r *repairTry) keepUntried(had hashSet) {
+	for file := range r.tried {
+		if hash, err := ParseBlobHash(file); err == nil && !had[hash] {
+			delete(r.tried, file)
+		}
+	}
+}
+
+// repairTried notes a try to put files back in a place's folder. A failed one is shown and
+// emailed as a failed backup is, but never makes a new backup due.
+func (a *App) repairTried(place backupPlace, r repairTry) {
+	a.backupStatus.mu.Lock()
+	defer a.backupStatus.mu.Unlock()
+	next := a.backupStatus.current(a.DB, place)
+	if next.Repair == nil && len(r.failed) == 0 {
+		return
+	}
+	var failure RepairFailure
+	if next.Repair != nil {
+		failure = *next.Repair
+	}
+	next.repaired(func(file string) bool { return r.tried[file] || slices.Contains(r.failed, file) })
+	if len(r.failed) > 0 {
+		failure.BackupFailure = failure.again(r.err)
+		failure.Files = r.failed
+		if next.Repair != nil {
+			failure.Files = slices.Concat(next.Repair.Files, r.failed)
+		}
+		next.Repair = &failure
+		slog.Error(wordsFor[place].cantRepair + ": " + r.err.Error())
+	}
+	next.Checked = maps.Clone(next.Checked)
+	for name, check := range r.checked {
+		if next.Checked[name] != "" {
+			next.Checked[name] = check
+		}
+	}
 	a.backupStatus.set(a.DB, place, next, "")
 	a.emails.look()
 }

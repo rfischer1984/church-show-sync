@@ -54,20 +54,20 @@ func allBackups(dir string) []storedBackup {
 	return all
 }
 
-// weeklyCheckDue: the last check is a week old, there was none, or a backup is Not Checked.
-// While backups fail there's no check: the failure is what needs fixing first, and a check
-// that can't write its repairs would start over every hour.
+// weeklyCheckDue: the last check is a week old, there was none, or it didn't cover a backup an
+// older version made. Whether backups fail doesn't matter. What a check couldn't repair is tried
+// again by repairMain, without rereading everything.
 func weeklyCheckDue(a *App) bool {
 	all := allBackups(a.Config.BackupDir)
 	s := a.BackupStatus(mainBackups)
-	if len(all) == 0 || s.Failure != nil {
+	if len(all) == 0 {
 		return false
 	}
 	if s.checkIsOld() {
 		return true
 	}
 	return slices.ContainsFunc(all, func(b storedBackup) bool {
-		return s.backupCheck(filepath.Base(b.path)) == backupNotChecked
+		return s.Checked[filepath.Base(b.path)] == ""
 	})
 }
 
@@ -78,12 +78,17 @@ func weeklyOnce(ctx context.Context, a *App) {
 		return
 	}
 	defer a.checking.Store(false)
+	if !a.checkFailed.IsZero() && time.Since(a.checkFailed) < 24*time.Hour {
+		return
+	}
 	switch err := rereadBackups(ctx, a); {
 	case ctx.Err() != nil:
 		slog.Info("the weekly check of the backups stopped with the server and will start again")
 	case err != nil:
-		slog.Error("the weekly check of the backups failed: " + err.Error())
+		a.checkFailed = time.Now()
+		slog.Error("the weekly check of the backups failed and will start again in a day: " + err.Error())
 	default:
+		a.checkFailed = time.Time{}
 		slog.Info("the weekly check of the backups is done")
 	}
 }
@@ -91,7 +96,7 @@ func weeklyOnce(ctx context.Context, a *App) {
 // rereadBackups is the weekly check of the main backup folder: rereads every file, replaces
 // damaged and missing ones from good live files, checks every backup's database copy, and notes
 // what it found. The Second Copy's job looks for the ones with no good live file (rescueLost). A
-// file that can't be written counts as a failure to back up.
+// file that can't be written is a failed repair, which the hourly check tries again.
 func rereadBackups(ctx context.Context, a *App) error {
 	dir := a.Config.BackupDir
 	folder, err := os.Stat(dir)
@@ -117,9 +122,8 @@ func rereadBackups(ctx context.Context, a *App) error {
 	}
 
 	checked := map[string]checkResult{}
-	unsaved := hashSet{} // files a backup needs that couldn't be replaced
-	var cantWrite error  // why
-	tried := hashSet{}   // files not good at first that have had their try
+	var unsaved repairTry // files a backup needs that couldn't be replaced
+	tried := hashSet{}    // files not good at first that have had their try
 	for _, b := range allBackups(dir) {
 		name := filepath.Base(b.path)
 		files, err := readBackup(b.path)
@@ -150,27 +154,29 @@ func rereadBackups(ctx context.Context, a *App) error {
 					return err
 				}
 				if copyErr != nil {
-					unsaved[f.hash], cantWrite = true, copyErr
+					unsaved.fail(string(f.hash), copyErr)
 				}
 			}
-			if unsaved[f.hash] {
+			if slices.Contains(unsaved.failed, string(f.hash)) {
 				checked[name] = backupNotChecked
 			}
 		}
 	}
 
-	return writing(func() error { return sumUpCheck(a, dir, blobs, checked, damaged, cantWrite) })
+	return writing(func() error { return sumUpCheck(a, dir, blobs, checked, damaged, unsaved) })
 }
 
 // sumUpCheck notes what a weekly check found. A backup may have been made since the check began,
 // so it goes by the newest good one there is now. The caller holds mainFolder.
-func sumUpCheck(a *App, dir string, blobs *Blobs, checked map[string]checkResult, damaged hashSet, cantWrite error) error {
+func sumUpCheck(a *App, dir string, blobs *Blobs, checked map[string]checkResult, damaged hashSet, unsaved repairTry) error {
 	before := a.BackupStatus(mainBackups)
 	var newest string
 	now := map[string]checkResult{}
 	for _, b := range allBackups(dir) {
 		name := filepath.Base(b.path)
-		now[name] = cmp.Or(checked[name], before.backupCheck(name))
+		if now[name] = cmp.Or(checked[name], before.Checked[name]); now[name] == "" {
+			delete(now, name) // still to check
+		}
 		if now[name] != backupDamaged {
 			newest = b.path
 		}
@@ -185,19 +191,73 @@ func sumUpCheck(a *App, dir string, blobs *Blobs, checked map[string]checkResult
 		if err != nil {
 			return err
 		}
+		// The ones that couldn't be written have a good live copy, so they aren't lost.
+		files = slices.DeleteFunc(files, func(f storedFile) bool { return slices.Contains(unsaved.failed, string(f.hash)) })
 		found, err := copyStored(a.Blobs, blobs, files, doubtful)
-		if err == nil {
+		if err != nil {
+			unsaved.fail(string(files[len(found.looked)].hash), err)
+		} else {
 			nameFiles(newest, found)
 			review = &found
 		}
-		cantWrite = cmp.Or(cantWrite, err)
 	}
 	a.backupsChecked(mainBackups, now, doubtful, review)
-	if cantWrite != nil {
-		a.backupFailed(mainBackups, cantWrite)
+	if len(unsaved.failed) > 0 {
+		a.repairTried(mainBackups, unsaved)
 	}
 	a.secondCopy.due() // it looks for what's lost here
-	return cantWrite
+	return nil
+}
+
+// repairMain tries again to put back the files that couldn't be written to the backup folder. Each
+// is reread, but nothing else is. Lost ones are the Second Copy's job (rescueLost). The caller
+// holds mainFolder.
+func (a *App) repairMain() {
+	s := a.BackupStatus(mainBackups)
+	all := allBackups(a.Config.BackupDir)
+	if s.Repair == nil || len(all) == 0 { // with none, the folder may be on a drive that's gone
+		return
+	}
+	try := repairTry{tried: map[string]bool{}, checked: map[string]checkResult{}}
+	for _, file := range s.Repair.Files {
+		try.tried[file] = true
+	}
+	for _, f := range s.Lost {
+		delete(try.tried, string(f.Hash))
+	}
+	blobs := &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}
+	had, unread := hashSet{}, false
+	for _, b := range all {
+		name := filepath.Base(b.path)
+		if s.Checked[name] == backupDamaged {
+			continue
+		}
+		files, err := dbStoredFiles(b.path)
+		if err != nil {
+			slog.Warn("couldn't read a backup: "+err.Error(), slog.String("backup", b.path))
+			unread = true
+			continue
+		}
+		result := backupGood
+		for _, f := range files {
+			if try.tried[string(f.hash)] && !had[f.hash] {
+				had[f.hash] = true
+				if _, err := copyStored(a.Blobs, blobs, []storedFile{f}, hashSet{f.hash: true}); err != nil {
+					try.fail(string(f.hash), err)
+				}
+			}
+			if slices.Contains(try.failed, string(f.hash)) {
+				result = backupNotChecked
+			}
+		}
+		if s.Checked[name] == backupNotChecked {
+			try.checked[name] = result
+		}
+	}
+	if unread {
+		try.keepUntried(had)
+	}
+	a.repairTried(mainBackups, try)
 }
 
 // readBackup checks a backup's database copy and gives the files it records.

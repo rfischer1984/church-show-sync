@@ -345,15 +345,16 @@ func (e *emailer) tried(db *DB, admin User, n notice, settings int, t int64, err
 func (told *emailTold) failing(f *emailFacts, t int64, remind bool) (out []notice) {
 	for _, place := range backupPlaces {
 		s := f.status[place]
+		trouble := s.trouble()
 		last, knows := told.Failing[place]
 		switch {
 		case place == secondCopyBackups && !f.secondCopy:
 			delete(told.Failing, place) // turned off, so there's nothing to say
-		case s.Failure != nil && s.Failure.Tries >= emailAfterTries && (!knows || remind && t-last >= remindEvery):
-			n := failingEmail(place, s, knows)
+		case trouble != nil && trouble.Tries >= emailAfterTries && (!knows || remind && t-last >= remindEvery):
+			n := failingEmail(place, s.LastGood, *trouble, knows)
 			n.told = func(told *emailTold) { told.Failing[place] = t }
 			out = append(out, n)
-		case knows && s.Failure == nil && s.LastGood != nil: // a new Second Copy folder has no good one yet
+		case knows && trouble == nil && s.LastGood != nil: // a new Second Copy folder has no good one yet
 			if !f.on {
 				delete(told.Failing, place) // it would be old news once email is on
 				continue
@@ -463,19 +464,19 @@ const seeBackups = "To see more, open Settings, then Backups, on the server's ad
 
 func emailTime(t int64) string { return time.Unix(t, 0).Format("2 January 2006 at 15:04 MST") }
 
-func failingEmail(place backupPlace, s BackupStatus, again bool) notice {
+func failingEmail(place backupPlace, lastGood *int64, trouble BackupFailure, again bool) notice {
 	words := wordsFor[place]
 	subject := words.is + " failing"
 	if again {
 		subject = words.is + " still failing"
 	}
 	good := "none recorded yet"
-	if s.LastGood != nil {
-		good = emailTime(*s.LastGood)
+	if lastGood != nil {
+		good = emailTime(*lastGood)
 	}
 	return notice{subject: subject, text: subject + ".\n\n" +
-		"Reason: " + s.Failure.Reason + "\n" +
-		"Failing since: " + emailTime(s.Failure.Since) + " (" + plural(s.Failure.Tries, "try", "tries") + ")\n" +
+		"Reason: " + trouble.Reason + "\n" +
+		"Failing since: " + emailTime(trouble.Since) + " (" + plural(trouble.Tries, "try", "tries") + ")\n" +
 		words.lastGood + good + "\n\n" +
 		words.fix + "\n\n" + seeBackups + "\nYou'll get one reminder a day until it works again.\n"}
 }

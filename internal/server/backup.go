@@ -86,6 +86,7 @@ func runBackup(a *App, k *backupKind) (string, error) {
 	if err := prune(dir, k, keep); err != nil {
 		slog.Error("backup saved, but removing older backups failed: "+err.Error(), slog.String("backup", dest))
 	}
+	a.repairMain()
 	a.secondCopy.due()
 	return dest, nil
 }
@@ -98,10 +99,7 @@ func makeBackup(a *App, k *backupKind, dir string, doubtful hashSet) (path strin
 		return "", 0, review, err
 	}
 	removeUnfinished(dir)
-	dest := filepath.Join(dir, fmt.Sprintf("%s%d.sqlite", k.prefix, now()))
-	for n := 1; exists(dest); n++ {
-		dest = filepath.Join(dir, fmt.Sprintf("%s%d-%d.sqlite", k.prefix, now(), n))
-	}
+	dest := filepath.Join(dir, k.newName(dir))
 	tmp := strings.TrimSuffix(dest, ".sqlite") + ".partial"
 	_ = os.Remove(tmp)
 	defer func() {
@@ -142,6 +140,21 @@ func makeBackup(a *App, k *backupKind, dir string, doubtful hashSet) (path strin
 		return "", 0, review, err
 	}
 	return dest, info.ModTime().Unix(), review, nil
+}
+
+// newName is the name of a backup made now. One made in the same second as others gets the highest
+// number, so names sort by time also after some were pruned.
+func (k *backupKind) newName(dir string) string {
+	at, number := int(now()), -1
+	for _, b := range backupsIn(dir, k) {
+		if made, ok := k.made(filepath.Base(b.path)); ok && made[0] == at {
+			number = max(number, made[1])
+		}
+	}
+	if number < 0 {
+		return fmt.Sprintf("%s%d.sqlite", k.prefix, at)
+	}
+	return fmt.Sprintf("%s%d-%d.sqlite", k.prefix, at, number+1)
 }
 
 // checkBackup is the quick check every backup gets: the database copy is sound, and every file
@@ -213,12 +226,33 @@ func backupsIn(dir string, k *backupKind) []storedBackup {
 
 func prune(dir string, k *backupKind, keep int) error {
 	all := backupsIn(dir, k)
-	for i := 0; i < len(all)-keep; i++ {
-		if err := os.Remove(all[i].path); err != nil {
+	slices.Reverse(all)
+	for _, b := range surplus(k, all, keep, func(b storedBackup) int64 { return b.modified().Unix() }) {
+		if err := os.Remove(b.path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// surplus is which of kind k's backups, given newest first, are more than keep. at is when one was
+// made. Extra nightly ones of one day go first, so however often backups are made, those of older
+// days stay. The newest one always stays.
+func surplus[T any](k *backupKind, all []T, keep int, at func(T) int64) (out []T) {
+	gone := make([]bool, len(all))
+	over := len(all) - max(keep, 1)
+	remove := func(goes func(i int) bool) {
+		for i := len(all) - 1; i > 0 && len(out) < over; i-- {
+			if !gone[i] && goes(i) {
+				gone[i], out = true, append(out, all[i])
+			}
+		}
+	}
+	if !k.manual {
+		remove(func(i int) bool { return at(all[i])/day == at(all[i-1])/day })
+	}
+	remove(func(int) bool { return true })
+	return out
 }
 
 // Nightly is once an hour a check, and once a day the work: a nightly backup (when the newest
@@ -241,7 +275,7 @@ func Nightly(a *App, stop <-chan struct{}) {
 
 // nightlyOnce is one hourly check. The backup and the housekeeping are due on their own: Back
 // Up Now's backups don't count as nightly ones, a failed try of any kind makes a backup due
-// again however new the last good one is, and housekeeping runs once a day (and when
+// again however new the last good one is (a failed repair doesn't), and housekeeping runs once a day (and when
 // the server starts) whether or not a backup was due.
 func nightlyOnce(a *App) {
 	a.checkMainSpace()
@@ -255,6 +289,10 @@ func nightlyOnce(a *App) {
 			slog.Info("backup saved: " + p)
 		}
 		a.checkMainSpace()
+	} else {
+		a.mainFolder.Lock()
+		a.repairMain()
+		a.mainFolder.Unlock()
 	}
 	if !a.housekept.IsZero() && time.Since(a.housekept) < 24*time.Hour {
 		return

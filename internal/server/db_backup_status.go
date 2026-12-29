@@ -19,7 +19,7 @@ func backupStatusLoad(c *Conn, place backupPlace) (BackupStatus, error) {
 }
 
 // backupStatusSave saves a place's status at time t. The activity gets one line when backups
-// start failing and one when they work again (file is the backup that did), not one a try.
+// start failing and one when they work again (file is the backup that did, "" after a repair), not one a try.
 func backupStatusSave(c *Conn, t int64, place backupPlace, next BackupStatus, file string) error {
 	text, err := json.Marshal(next)
 	if err != nil {
@@ -34,10 +34,10 @@ func backupStatusSave(c *Conn, t int64, place backupPlace, next BackupStatus, fi
              ON CONFLICT(place) DO UPDATE SET status = excluded.status`, place, string(text)); err != nil {
 			return err
 		}
-		switch {
-		case before.Failure == nil && next.Failure != nil:
-			return activityRecord(c, next.Failure.Since, storedBackupFailed, "", activityDetail{Place: place, Reason: next.Failure.Reason})
-		case before.Failure != nil && next.Failure == nil:
+		switch was, is := before.trouble(), next.trouble(); {
+		case was == nil && is != nil:
+			return activityRecord(c, is.Since, storedBackupFailed, "", activityDetail{Place: place, Reason: is.Reason})
+		case was != nil && is == nil:
 			return activityRecord(c, t, storedBackupRecovered, "", activityDetail{Place: place, File: file})
 		}
 		return nil

@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -71,23 +72,14 @@ func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string,
 	}
 	c.readLost()
 
-	entries, err := c.list()
+	names, err := c.backupNames()
 	if err != nil {
 		return err
 	}
-	var cantWrite error
+	var unsaved repairTry
 	checked := map[string]checkResult{}
 	tried := hashSet{}
-	for _, e := range entries {
-		name := e.Name()
-		ours := false
-		for _, k := range backupKinds {
-			_, made := k.made(name)
-			ours = ours || made
-		}
-		if !ours || !e.Type().IsRegular() {
-			continue
-		}
+	for _, name := range names {
 		files, err := readBackup(filepath.Join(folder, name))
 		run.progress()
 		if errors.Is(err, fs.ErrNotExist) {
@@ -98,7 +90,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string,
 			if files, err = c.replaceDatabase(name); err != nil {
 				var source *sourceError
 				if !errors.As(err, &source) {
-					cantWrite = err
+					unsaved.fail(name, err)
 				}
 				checked[name] = backupDamaged
 				continue
@@ -118,7 +110,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string,
 			case err == nil:
 				delete(damaged, f.hash)
 			case !errors.As(err, &source):
-				cantWrite = err
+				unsaved.fail(string(f.hash), err)
 			}
 		}
 	}
@@ -132,10 +124,63 @@ func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string,
 		return ctx.Err()
 	}
 	a.backupsChecked(secondCopyBackups, checked, damaged, nil)
-	if cantWrite != nil && !run.noted {
-		a.backupFailed(secondCopyBackups, cantWrite)
+	if len(unsaved.failed) > 0 {
+		a.repairTried(secondCopyBackups, unsaved)
 	}
-	return cantWrite
+	return nil
+}
+
+// repair tries again to put back what the weekly check couldn't write to this folder. The caller
+// notes how it went.
+func (c *copyFolder) repair() (repairTry, error) {
+	try := repairTry{tried: map[string]bool{}, checked: map[string]checkResult{}}
+	s := c.a.BackupStatus(secondCopyBackups)
+	if s.Repair == nil {
+		return try, nil
+	}
+	for _, file := range s.Repair.Files {
+		try.tried[file] = true
+	}
+	names, err := c.backupNames()
+	if err != nil {
+		return try, err
+	}
+	put := func(file string, write func() error) (ok bool) {
+		err := write()
+		var source *sourceError
+		if err != nil && !errors.As(err, &source) {
+			try.fail(file, err)
+		}
+		return err == nil
+	}
+	had, unread := hashSet{}, false
+	for _, name := range names {
+		if try.tried[name] && put(name, func() error { _, err := c.replaceDatabase(name); return err }) {
+			try.checked[name] = backupGood
+		} else if s.Checked[name] == backupDamaged {
+			continue
+		}
+		files, err := dbStoredFiles(filepath.Join(c.folder, name))
+		c.run.progress()
+		if err != nil {
+			slog.Warn("couldn't read a backup in the Second Copy: "+err.Error(), slog.String("backup", name))
+			unread = true
+			continue
+		}
+		for _, f := range files {
+			if try.tried[string(f.hash)] && !had[f.hash] && !c.hasFile(f) {
+				put(string(f.hash), func() error { return c.storedFile(f) })
+			}
+			had[f.hash] = true
+		}
+	}
+	if unread {
+		try.keepUntried(had)
+	}
+	if err := c.mayWrite(); err != nil { // the drive went, which says nothing about the files
+		return try, err
+	}
+	return try, nil
 }
 
 // replaceDatabase replaces a damaged database copy with the main folder's, if that's still there
@@ -162,21 +207,23 @@ func (c *copyFolder) replaceDatabase(name string) ([]storedFile, error) {
 }
 
 // rescueLost looks in the Second Copy for the main folder's lost files. A good copy goes into the
-// main backup folder, so the file is no longer lost.
+// main backup folder, so the file is no longer lost. One the main folder can't take is a failed
+// repair there.
 func (c *copyFolder) rescueLost() {
 	lost := c.a.BackupStatus(mainBackups).Lost
 	if len(lost) == 0 {
 		return
 	}
 	looked, found := hashSet{}, hashSet{}
-	var cantWrite error
+	try := repairTry{tried: map[string]bool{}}
 	for _, f := range lost {
 		ok, err := c.rescue(storedFile{f.Hash, f.Size})
 		if c.ctx.Err() != nil {
 			return
 		}
+		try.tried[string(f.Hash)] = true
 		if err != nil {
-			cantWrite = err
+			try.fail(string(f.Hash), fmt.Errorf("couldn't copy a file from the Second Copy to the backup folder: %w", err))
 			continue
 		}
 		looked[f.Hash] = true
@@ -185,9 +232,7 @@ func (c *copyFolder) rescueLost() {
 		}
 	}
 	c.a.secondCopySearched(looked, found)
-	if cantWrite != nil {
-		c.a.backupFailed(mainBackups, cantWrite)
-	}
+	c.a.repairTried(mainBackups, try)
 	c.readLost()
 }
 

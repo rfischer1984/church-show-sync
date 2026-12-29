@@ -537,7 +537,11 @@ var storedKinds = map[string]storedKind{
 		return d.placeWords().started + ": " + d.Reason
 	}},
 	storedBackupRecovered: {"backup", settingsLink, func(d *activityDetail) string {
-		return d.placeWords().is + " working again: " + d.File
+		text := d.placeWords().is + " working again"
+		if d.File != "" {
+			text += ": " + d.File
+		}
+		return text
 	}},
 }
 

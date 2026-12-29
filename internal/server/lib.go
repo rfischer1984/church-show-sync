@@ -279,6 +279,9 @@ type App struct {
 	checking atomic.Bool
 	// backupStatus is whether backups are working (backup_status.go).
 	backupStatus backupStatuses
+	// checkFailed is when a weekly check last ended with an error (only weeklyOnce touches it,
+	// while checking is set).
+	checkFailed time.Time
 	// secondCopy is copying backups to another folder (second_copy.go).
 	secondCopy *secondCopy
 	// space is whether the backup disks have room for the next backup (disk_space.go).

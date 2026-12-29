@@ -81,7 +81,9 @@ const (
 func backupsInfo(a *App) BackupsInfo {
 	status := map[backupPlace]BackupStatus{}
 	for _, place := range backupPlaces {
-		status[place] = a.BackupStatus(place)
+		s := a.BackupStatus(place)
+		s.Failure = s.trouble() // the page shows either
+		status[place] = s
 	}
 	files := backupFiles(a.Config.BackupDir)
 	for i := range files {
