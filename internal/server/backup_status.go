@@ -78,6 +78,8 @@ type TroubledFile struct {
 	Damaged bool     `json:"damaged"`
 	// Searching: the Second Copy hasn't been looked in yet, so it may not be lost.
 	Searching bool `json:"searching"`
+	// Unchecked: the Second Copy couldn't be looked in, so it may still have the file.
+	Unchecked bool `json:"unchecked"`
 }
 
 // doubtful is every file known to be damaged somewhere, which its size may not show.
@@ -98,15 +100,18 @@ func (s BackupStatus) backupCheck(file string) checkResult {
 
 // reviewed puts in what was found out about the files. doubtful are the files known to be
 // damaged before it; those it didn't look at stay so. search: there's a Second Copy that may
-// have the lost ones. One already known to be lost stays so while it's looked for again.
+// have the lost ones. One already looked for stays as it was while it's looked for again.
 func (s *BackupStatus) reviewed(r fileReview, doubtful hashSet, search bool) {
-	known := hashSet{}
+	known := map[BlobHash]TroubledFile{}
 	for _, f := range s.Lost {
-		known[f.Hash] = !f.Searching
+		if !f.Searching {
+			known[f.Hash] = f
+		}
 	}
 	s.Lost, s.BackupOnly = slices.Clone(r.lost), r.backupOnly
 	for i := range s.Lost {
-		s.Lost[i].Searching = search && !known[s.Lost[i].Hash]
+		was, looked := known[s.Lost[i].Hash]
+		s.Lost[i].Searching, s.Lost[i].Unchecked = search && !looked, search && was.Unchecked
 	}
 	s.Damaged = slices.DeleteFunc(doubtful.sorted(), func(h BlobHash) bool { return r.looked[h] })
 	lost := hashSet{}
@@ -330,10 +335,24 @@ func (a *App) repairTried(place backupPlace, r repairTry) {
 	a.emails.look()
 }
 
-// secondCopySearched notes that the Second Copy was looked in for these lost files (all of them when
-// looked is nil, because it's off or can't be opened). found are in the main backup folder now,
-// and the other ones looked for are Lost Files.
-func (a *App) secondCopySearched(looked, found hashSet) {
+// searchResult is how looking in the Second Copy for a lost file went.
+type searchResult int
+
+const (
+	notSearched searchResult = iota
+	// searchFound: it's in the main backup folder now.
+	searchFound
+	// searchLacks: the Second Copy has no good copy, or there's no Second Copy.
+	searchLacks
+	// searchCantLook: the Second Copy, or the file there, can't be opened.
+	searchCantLook
+	// searchCantSave: the main backup folder can't take what the Second Copy has.
+	searchCantSave
+)
+
+// secondCopySearched notes how looking in the Second Copy for each lost file went. A file that was
+// looked for once and wasn't there stays lost while the Second Copy can't be opened.
+func (a *App) secondCopySearched(result func(BlobHash) searchResult) {
 	a.backupStatus.mu.Lock()
 	defer a.backupStatus.mu.Unlock()
 	next := a.backupStatus.current(a.DB, mainBackups)
@@ -341,20 +360,32 @@ func (a *App) secondCopySearched(looked, found hashSet) {
 	var lost []TroubledFile
 	kept := slices.Clone(next.BackupOnly)
 	for _, f := range next.Lost {
-		if (looked == nil || looked[f.Hash]) && (f.Searching || found[f.Hash]) {
-			f.Searching, changed = false, true
-		}
-		if found[f.Hash] {
+		was := f
+		switch result(f.Hash) {
+		case searchFound:
+			f.Searching, f.Unchecked, changed = false, false, true
 			kept = append(kept, f)
-		} else {
-			lost = append(lost, f)
+			continue
+		case searchLacks:
+			f.Searching, f.Unchecked = false, false
+		case searchCantLook:
+			f.Searching, f.Unchecked = false, f.Searching || f.Unchecked
+		case searchCantSave:
+			f.Searching, f.Unchecked = f.Searching || f.Unchecked, false
 		}
+		changed = changed || f != was
+		lost = append(lost, f)
 	}
 	if changed {
 		next.Lost, next.BackupOnly = lost, kept
 		a.backupStatus.set(a.DB, mainBackups, next, "")
 		a.emails.look()
 	}
+}
+
+// everyFile is one search result for all the lost files.
+func everyFile(r searchResult) func(BlobHash) searchResult {
+	return func(BlobHash) searchResult { return r }
 }
 
 // doubt makes the next backup reread a file in the main backup folder that turned out damaged.

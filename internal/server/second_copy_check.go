@@ -214,63 +214,78 @@ func (c *copyFolder) rescueLost() {
 	if len(lost) == 0 {
 		return
 	}
-	looked, found := hashSet{}, hashSet{}
+	results := map[BlobHash]searchResult{}
 	try := repairTry{tried: map[string]bool{}}
 	for _, f := range lost {
-		ok, err := c.rescue(storedFile{f.Hash, f.Size})
+		result, err := c.rescue(storedFile{f.Hash, f.Size})
 		if c.ctx.Err() != nil {
 			return
 		}
-		try.tried[string(f.Hash)] = true
+		results[f.Hash] = result
+		if result != searchCantLook {
+			try.tried[string(f.Hash)] = true
+		}
 		if err != nil {
 			try.fail(string(f.Hash), fmt.Errorf("couldn't copy a file from the Second Copy to the backup folder: %w", err))
-			continue
-		}
-		looked[f.Hash] = true
-		if ok {
-			found[f.Hash] = true
 		}
 	}
-	c.a.secondCopySearched(looked, found)
+	if err := c.mayWrite(); err != nil {
+		if c.ctx.Err() != nil {
+			return
+		}
+		for hash, result := range results { // the drive went, so nobody knows what it has
+			if result == searchLacks {
+				results[hash] = searchCantLook
+			}
+		}
+	}
+	c.a.secondCopySearched(func(hash BlobHash) searchResult { return results[hash] })
 	c.a.repairTried(mainBackups, try)
 	c.readLost()
 }
 
-// rescue copies one file from the Second Copy into the main backup folder. ok is false when there's
-// no good copy; the error is the main folder's. Only the last rename waits for a main backup, so
+// rescue copies one file from the Second Copy into the main backup folder. The error is the main
+// folder's, or the round's end. Only the last rename waits for a main backup, so
 // reading from the drive holds nothing up.
-func (c *copyFolder) rescue(f storedFile) (ok bool, err error) {
-	if !c.has(inFolder(f.hash), f.size) {
-		return false, nil
+func (c *copyFolder) rescue(f storedFile) (searchResult, error) {
+	info, err := c.stat(inFolder(f.hash))
+	if errors.Is(err, fs.ErrNotExist) || err == nil && (!info.Mode().IsRegular() || info.Size() != f.size) {
+		return searchLacks, nil
+	}
+	if err != nil {
+		return searchCantLook, nil
 	}
 	in, err := c.root.Open(inFolder(f.hash))
 	if err != nil {
-		return false, nil
+		return searchCantLook, nil
 	}
 	defer in.Close()
 	to := c.main.Path(f.hash)
 	if err := makeShard(c.main.root, filepath.Dir(to)); err != nil {
-		return false, err
+		return searchCantSave, err
 	}
 	part := to + ".rescue.partial" // a main backup may be writing the plain one
 	defer func() { _ = os.Remove(part) }()
 	sum, err := writeSum(untilDone{c.ctx, in, c.run}, part, true)
 	if errors.Is(err, errUnreadable) || err == nil && sum != f.hash {
-		return false, nil
+		return searchLacks, nil
 	}
 	if err != nil {
-		return false, err
+		return searchCantSave, err
 	}
 	for !c.a.mainFolder.TryLock() { // a long main backup isn't the drive being stuck
 		if err := c.ctx.Err(); err != nil {
-			return false, err
+			return searchCantSave, err
 		}
 		c.run.progress()
 		time.Sleep(100 * time.Millisecond)
 	}
 	defer c.a.mainFolder.Unlock()
 	if err := os.Rename(part, to); err != nil {
-		return false, err
+		return searchCantSave, err
 	}
-	return true, syncDir(filepath.Dir(to))
+	if err := syncDir(filepath.Dir(to)); err != nil {
+		return searchCantSave, err
+	}
+	return searchFound, nil
 }

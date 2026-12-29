@@ -367,15 +367,20 @@ func (told *emailTold) failing(f *emailFacts, t int64, remind bool) (out []notic
 	return out
 }
 
-// lost is one email about every Lost File the admin wasn't told of. A file the Second Copy may
-// still have isn't one yet.
-func (told *emailTold) lost(f *emailFacts) []notice {
+// lost is one email about every Lost File the admin wasn't told of, and one about those that the
+// Second Copy may have but that couldn't be looked for. There's none while the search is on. An
+// admin told that a file may be lost sees on the page how it ends.
+func (told *emailTold) lost(f *emailFacts) (out []notice) {
 	s := f.status[mainBackups]
 	knows, still := newHashSet(told.Lost...), hashSet{}
-	var fresh []TroubledFile
+	var fresh, unchecked []TroubledFile
 	for _, file := range s.Lost {
 		still[file.Hash] = true
-		if !file.Searching && !knows[file.Hash] {
+		switch {
+		case file.Searching || knows[file.Hash]:
+		case file.Unchecked:
+			unchecked = append(unchecked, file)
+		default:
 			fresh = append(fresh, file)
 		}
 	}
@@ -383,16 +388,19 @@ func (told *emailTold) lost(f *emailFacts) []notice {
 	if s.LastGood != nil || s.LastCheck != nil {
 		told.Lost = slices.DeleteFunc(told.Lost, func(h BlobHash) bool { return !still[h] })
 	}
-	if len(fresh) == 0 {
-		return nil
-	}
-	n := lostEmail(fresh)
-	n.told = func(told *emailTold) {
-		for _, file := range fresh {
-			told.Lost = append(told.Lost, file.Hash)
+	for _, files := range [][]TroubledFile{fresh, unchecked} {
+		if len(files) == 0 {
+			continue
 		}
+		n := lostEmail(files, files[0].Unchecked)
+		n.told = func(told *emailTold) {
+			for _, file := range files {
+				told.Lost = append(told.Lost, file.Hash)
+			}
+		}
+		out = append(out, n)
 	}
-	return []notice{n}
+	return out
 }
 
 // low is the emails about disks with too little room. Folders on one disk share an email, also
@@ -487,22 +495,35 @@ func workingEmail(place backupPlace, made int64) notice {
 	return notice{subject: subject, text: subject + ". You don't need to do anything.\n\n" + words.lastGood + emailTime(made) + "\n"}
 }
 
-func lostEmail(files []TroubledFile) notice {
+// lostEmail is about files with no good copy. unchecked: the Second Copy couldn't be looked in.
+func lostEmail(files []TroubledFile, unchecked bool) notice {
 	n := int64(len(files))
+	are := plural(n, "uploaded file is", "uploaded files are")
+	subject := are + " lost"
 	var b strings.Builder
-	b.WriteString(plural(n, "uploaded file is", "uploaded files are") + " lost: gone or damaged on the server, with no good copy in any backup folder.\n\n")
+	if unchecked {
+		subject = plural(n, "uploaded file", "uploaded files") + " may be lost"
+		b.WriteString(are + " gone or damaged on the server, with no good copy in the backup folder. The Second Copy couldn't be checked, and it may still have a good copy.\n\n")
+	} else {
+		b.WriteString(subject + ": gone or damaged on the server, with no good copy in any backup folder.\n\n")
+	}
 	for _, f := range files[:min(len(files), filesInEmail)] {
 		b.WriteString("- " + fileWords(f) + "\n")
 	}
 	if more := n - filesInEmail; more > 0 {
 		fmt.Fprintf(&b, "- and %d more\n", more)
 	}
-	b.WriteString("\nUpload them again from a computer that still has them. ")
+	b.WriteString("\n")
+	if unchecked {
+		b.WriteString("Connect the Second Copy's drive. The server looks there by itself every hour, and the warning on the admin page goes away for each file it finds. If one stays lost, upload it again from a computer that still has it. ")
+	} else {
+		b.WriteString("Upload them again from a computer that still has them. ")
+	}
 	if slices.ContainsFunc(files, func(f TroubledFile) bool { return f.Damaged }) {
 		b.WriteString("A damaged one has to be removed from the server's files first. ")
 	}
 	b.WriteString("Backups go on without them.\n\n" + seeBackups)
-	return notice{subject: plural(n, "uploaded file is", "uploaded files are") + " lost", text: b.String()}
+	return notice{subject: subject, text: b.String()}
 }
 
 // fileWords is what an admin knows a file by, and its size.

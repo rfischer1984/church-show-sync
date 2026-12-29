@@ -147,7 +147,8 @@ function showBackups(info: BackupsInfo): void {
   $('files-warning').hidden = !troubles.length;
   $('files-warning-text').replaceChildren(...troubles.map(text => h('p', { text })));
   $('troubled-files').replaceChildren(
-    ...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost),
+    ...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost.filter(file => !file.unchecked)),
+    ...troubledFiles('Files that may be lost', 'The Second Copy couldn\'t be checked, and it may still have good copies. Connect its drive. The server looks there every hour, and a file it finds goes off this list by itself.', status.lost.filter(file => file.unchecked)),
     ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts these files back, also in place of damaged ones. It also puts every library back to how it was when that backup was made.', status.backup_only),
   );
   showSecondCopy(info);

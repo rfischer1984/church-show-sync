@@ -11,8 +11,11 @@ New:
 Improved:
 - A backup is listed only when the database and every file are copied and checked. Backups from older versions say Not Checked until the first weekly check.
 - A failed backup is tried again an hour later instead of the next day.
+- Extra nightly backups made on one day are removed first, so they don't push out those of older days.
+- `suite-sync restore` checks every file and lists the ones it couldn't restore.
 
 Fixed:
+- `suite-sync restore` left damaged files on the server as they were, and could copy damaged files from the backup.
 - A backup that couldn't copy its files was still listed, with nothing on the admin page to say it had failed.
 - `suite-sync user add` could fail if the server was saving at the same moment.
 

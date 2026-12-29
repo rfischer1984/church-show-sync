@@ -68,7 +68,7 @@ Do the same on each computer.
 
 ## Back up and restore
 
-The server makes a backup every night and keeps the newest seven. It lists a backup only when the database and every uploaded file are copied and checked. A failed one is tried again every hour, and the admin page shows why it failed. Once a week the server rereads every backed-up file to find damage.
+The server makes a backup every night and keeps the newest seven. If it makes extra ones on the same day, those are removed first. It lists a backup only when the database and every uploaded file are copied and checked. A failed one is tried again every hour, and the admin page shows why it failed. Once a week the server rereads every backed-up file to find damage.
 
 Backups are stored next to the live data, so keep a Second Copy on another disk too.
 
@@ -118,7 +118,11 @@ docker compose exec sync suite-sync restore /data/backups/sync-1797860000.sqlite
 docker compose restart sync
 ```
 
-To restore from the Second Copy, use its folder instead, such as `/second-copy/sync-1797860000.sqlite`. This also works on a new server. The mail password isn't in backups, so on a new server type it again under Email.
+To restore from the Second Copy, use its folder instead, such as `/second-copy/sync-1797860000.sqlite`. This also works on a new server.
+
+The command checks every file. It replaces missing and damaged files on the server with good copies from the backup, and lists any it couldn't restore.
+
+The mail password isn't in backups, so on a new server type it again under Email.
 
 ## Update
 

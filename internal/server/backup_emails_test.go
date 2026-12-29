@@ -25,6 +25,8 @@ type outbox struct {
 	sent  []string // "address: subject", since the last look
 	tries int
 	text  string // of the newest one sent
+	// lostText is the text of the newest one about lost files.
+	lostText string
 }
 
 // emailApp is a server with email set up and these admins.
@@ -63,6 +65,9 @@ func (o *outbox) after(seconds int64, want ...string) {
 			return errors.New("mailbox full")
 		}
 		o.sent, o.text = append(o.sent, to+": "+subject), text
+		if strings.Contains(subject, "lost") {
+			o.lostText = text
+		}
 		return nil
 	})
 	slices.Sort(o.sent)

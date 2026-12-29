@@ -1735,13 +1735,16 @@ function failureReason(status) {
 /** What the checks found wrong with the files and backups, one sentence or two for each. */
 function fileTroubles(info) {
     const { lost: noCopy, backup_only: backupOnly } = info.status.main;
-    const lost = noCopy.filter(file => !file.searching);
-    const searching = noCopy.length - lost.length;
+    const lost = noCopy.filter(file => !file.searching && !file.unchecked);
+    const searching = noCopy.filter(file => file.searching).length;
+    const unchecked = noCopy.filter(file => file.unchecked).length;
     const damagedCopies = Object.values(info.status.second_copy.checked ?? {}).filter(check => check === 'damaged').length;
     const damaged = info.files.filter(file => file.check === 'damaged').length;
     const out = [];
     if (lost.length)
         out.push(count(lost.length, 'uploaded file is', 'uploaded files are') + ' lost: gone or damaged on the server, with no good copy in any backup folder.');
+    if (unchecked)
+        out.push(count(unchecked, 'uploaded file', 'uploaded files') + ' may be lost: gone or damaged on the server, with no good copy in the backup folder. The Second Copy couldn\'t be checked. Connect its drive, and the server looks there by itself.');
     if (searching)
         out.push(count(searching, 'uploaded file has', 'uploaded files have') + ' no good copy on the server or in the backup folder. The server is looking in the Second Copy.');
     if (backupOnly.length)
@@ -3148,7 +3151,7 @@ function showBackups(info) {
     const troubles = fileTroubles(info);
     $('files-warning').hidden = !troubles.length;
     $('files-warning-text').replaceChildren(...troubles.map(text => h('p', { text })));
-    $('troubled-files').replaceChildren(...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost), ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts these files back, also in place of damaged ones. It also puts every library back to how it was when that backup was made.', status.backup_only));
+    $('troubled-files').replaceChildren(...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost.filter(file => !file.unchecked)), ...troubledFiles('Files that may be lost', 'The Second Copy couldn\'t be checked, and it may still have good copies. Connect its drive. The server looks there every hour, and a file it finds goes off this list by itself.', status.lost.filter(file => file.unchecked)), ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts these files back, also in place of damaged ones. It also puts every library back to how it was when that backup was made.', status.backup_only));
     showSecondCopy(info);
     $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
     $('backup-list').replaceChildren(info.files.length

@@ -292,6 +292,8 @@ export interface TroubledFile {
   damaged: boolean;
   /** The Second Copy hasn't been looked in yet, so it may not be lost. */
   searching: boolean;
+  /** The Second Copy couldn't be looked in, so it may still have the file. */
+  unchecked: boolean;
 }
 
 /** How backups to one place are going. */
@@ -302,7 +304,7 @@ export interface BackupStatus {
   failure: { since: number; tries: number; reason: string } | null;
   /** When every backed-up file was last reread. */
   last_check: number | null;
-  /** No good copy anywhere. */
+  /** No good copy found, unless a file says it's searching or unchecked. */
   lost: TroubledFile[];
   /** A good copy only in the backup folder. */
   backup_only: TroubledFile[];

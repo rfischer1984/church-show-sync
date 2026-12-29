@@ -101,8 +101,12 @@ func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 	if err != nil && set.Source == "" {
 		return err // the folder isn't known; a status that couldn't be cleared doesn't matter here
 	}
-	if set.Folder == "" || !free {
-		a.secondCopySearched(nil, nil) // there's nowhere to look for lost files
+	if set.Folder == "" {
+		a.secondCopySearched(everyFile(searchLacks)) // there's nowhere to look for lost files
+		return nil
+	}
+	if !free {
+		a.secondCopySearched(everyFile(searchCantLook))
 		return nil
 	}
 
@@ -146,7 +150,7 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 	if err != nil {
 		a.secondSpaceMeasured(ctx, nil)
 		if ctx.Err() == nil {
-			a.secondCopySearched(nil, nil) // it isn't available, so the lost files are lost
+			a.secondCopySearched(everyFile(searchCantLook))
 		}
 		return nil, nil, repairs, err
 	}

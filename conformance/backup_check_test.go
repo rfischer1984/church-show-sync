@@ -81,7 +81,7 @@ func TestLostFileIsListedAndBackupsGoOn(t *testing.T) {
 	_, hash := s.upload(s.pat, []byte("a picture"))
 	eq(t, get(s.push(s.pat, shFolder("op-folder-1", "folder-1", s.personal(s.pat), 0, "Private name", hash)), "status"), "ok")
 	lost := func(damaged bool) any {
-		return []any{M{"hash": hash, "size": 9, "name": "", "where": "Media folder in Pat Lee's library", "damaged": damaged, "searching": false}}
+		return []any{M{"hash": hash, "size": 9, "name": "", "where": "Media folder in Pat Lee's library", "damaged": damaged, "searching": false, "unchecked": false}}
 	}
 	for _, c := range []struct{ what, live string }{{"a wrong size", "a pic"}, {"other contents", "a pictuRe"}} {
 		s.write(s.liveFile(hash), c.live)
@@ -112,7 +112,7 @@ func TestFileOnlyInTheBackupIsListed(t *testing.T) {
 	s.remove(s.liveFile(hash))
 	v := s.backUp()
 	eq(t, s.status(v, "lost"), []any{})
-	eq(t, s.status(v, "backup_only"), []any{M{"hash": hash, "size": 9, "name": "", "where": "Not in use now. Uploaded by Pat Lee", "damaged": false, "searching": false}})
+	eq(t, s.status(v, "backup_only"), []any{M{"hash": hash, "size": 9, "name": "", "where": "Not in use now. Uploaded by Pat Lee", "damaged": false, "searching": false, "unchecked": false}})
 	s.write(s.liveFile(hash), "a picture")
 	eq(t, s.status(s.backUp(), "backup_only"), []any{})
 }

@@ -171,7 +171,7 @@ func (a *App) watchCopies() error {
 	run.noted, run.again = true, true
 	a.backupFailed(secondCopyBackups, err)
 	a.spaceMeasured(secondCopyBackups, nil)
-	a.secondCopySearched(nil, nil) // it isn't available, so the lost files are lost
+	a.secondCopySearched(everyFile(searchCantLook))
 	slog.Error("Second Copy failed: " + err.Error())
 	return err
 }
