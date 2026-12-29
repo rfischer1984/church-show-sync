@@ -136,8 +136,8 @@ func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 // copyTo copies the main backups the folder lacks, newest first, then prunes it to the same
 // numbers. It gives the newest one, or nil when there are no backups yet.
 //
-// The newest must be copied whole. An older one the main folder can't supply any more, such as
-// one an older version left without all its files, is skipped. A Lost File is left out of both.
+// The newest must be copied whole. An older one the main folder can't supply any more, such as a
+// damaged one or one an older version left without all its files, is skipped. A Lost File is left out of both.
 //
 // doubtful are files in the folder known to be damaged; settled are those with a good copy now.
 // repairs is how putting back what the weekly check couldn't went.
@@ -336,7 +336,11 @@ func (c *copyFolder) backup(s storedBackup) (made bool, err error) {
 			}
 		}()
 		if _, err := c.copyFile(s.path, part); err != nil {
-			return false, fmt.Errorf("couldn't copy the database: %w", err)
+			err = fmt.Errorf("couldn't copy the database: %w", err)
+			if errors.Is(err, errUnreadable) && c.ctx.Err() == nil {
+				err = &sourceError{err}
+			}
+			return false, err
 		}
 	}
 	for _, f := range files {
@@ -355,9 +359,13 @@ func (c *copyFolder) backup(s storedBackup) (made bool, err error) {
 	return true, c.finish(part, s)
 }
 
-// finish checks a database copy and gives it its real name.
+// finish checks a database copy and gives it its real name. When the backup it was copied from is
+// what's damaged it's a sourceError. Otherwise the drive damaged it.
 func (c *copyFolder) finish(part string, s storedBackup) error {
 	if err := dbCheckIntegrity(filepath.Join(c.folder, part)); err != nil {
+		if err := dbCheckIntegrity(s.path); err != nil {
+			return &sourceError{fmt.Errorf("the backup is damaged: %w", err)}
+		}
 		return fmt.Errorf("the copy of the database is damaged: %w", err)
 	}
 	if err := c.mayWrite(); err != nil {

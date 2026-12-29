@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -237,5 +238,101 @@ func TestSecondCopyIsRereadEveryWeek(t *testing.T) {
 		if _, err := readBackup(copyOf); (err == nil) != c.repaired {
 			t.Fatalf("%d days later: %v", c.days, err)
 		}
+	}
+}
+
+// damageDatabase damages a part of a database copy that listing its files doesn't read. Its size
+// stays.
+func damageDatabase(t *testing.T, path string) {
+	t.Helper()
+	var page, size int64
+	if err := openBackup(path, func(c *Conn) error {
+		return c.QueryRow("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE name = 'records_space_seq'").Scan(&page, &size)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteAt([]byte(strings.Repeat("x", int(size))), (page-1)*size); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbStoredFiles(path); err != nil {
+		t.Fatalf("the damage should only show in the full check: %v", err)
+	}
+	if dbCheckIntegrity(path) == nil {
+		t.Fatal("it isn't damaged")
+	}
+}
+
+// One damaged older backup doesn't keep the others from the Second Copy, or the ones there from
+// being pruned.
+func TestDamagedOlderBackupIsLeftOut(t *testing.T) {
+	a, folder := secondCopyApp(t, "usb") // Backups to keep: 2
+	a.Config.BackupKeep = 3
+	for range 3 {
+		nightlyOnce(a)
+		dayPasses(t, a)
+	}
+	damaged := backupsIn(a.Config.BackupDir, &nightlyBackups)[1].path
+	damageDatabase(t, damaged)
+	for _, name := range []string{"sync-1000.sqlite", "sync-200000.sqlite", "sync-300000.sqlite"} {
+		write(t, filepath.Join(folder, name), "")
+	}
+	for range 2 {
+		_ = a.copyBackups(context.Background())
+		if s := a.BackupStatus(secondCopyBackups); s.Failure != nil || s.LastGood == nil {
+			t.Fatalf("the others are fine: %+v", s.Failure)
+		}
+		got := backupsIn(folder, &nightlyBackups)
+		if len(got) != 3 || exists(filepath.Join(folder, filepath.Base(damaged))) || exists(filepath.Join(folder, "sync-1000.sqlite")) {
+			t.Fatalf("the Second Copy has %v", got)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(folder, "*.partial")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// A drive that damages what it's given is failing, however old the backup is.
+func TestDriveThatDamagesACopyIsAFailure(t *testing.T) {
+	a, folder := secondCopyApp(t, "usb")
+	hourlyCheck(a)
+	c, err := a.openCopyFolder(context.Background(), nil, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.root.Close()
+	made := backupsIn(a.Config.BackupDir, &nightlyBackups)[0]
+	copyAndFinish := func() error {
+		t.Helper()
+		const part = "sync-1.partial"
+		if _, err := c.copyFile(made.path, part); err != nil {
+			t.Fatal(err)
+		}
+		damageDatabase(t, filepath.Join(folder, part))
+		return c.finish(part, made)
+	}
+	var source *sourceError
+	if err := copyAndFinish(); err == nil || errors.As(err, &source) {
+		t.Fatalf("the backup itself is fine: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(folder, "sync-1.partial"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, made.path, string(b))
+	if err := c.finish("sync-1.partial", made); !errors.As(err, &source) {
+		t.Fatalf("the backup is what's damaged: %v", err)
 	}
 }
