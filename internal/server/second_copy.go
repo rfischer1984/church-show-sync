@@ -100,10 +100,16 @@ func secondCopyFromSetup(cfg *Config) secondCopySetting {
 	return secondCopySetting{Folder: filepath.Clean(cfg.BackupCopyDir), Source: "env"}
 }
 
+// secondCopySetting is the setting now.
+func (a *App) secondCopySetting() (set secondCopySetting, err error) {
+	err = a.DB.Run(func(c *Conn) (err error) { set, err = secondCopyLoad(c, a.Config); return })
+	return set, err
+}
+
 func secondCopyInfo(a *App) SecondCopyInfo {
 	info := SecondCopyInfo{Setup: secondCopyFromSetup(a.Config).Folder}
-	err := a.DB.Run(func(c *Conn) (err error) { info.secondCopySetting, err = secondCopyLoad(c, a.Config); return })
-	if err != nil {
+	var err error
+	if info.secondCopySetting, err = a.secondCopySetting(); err != nil {
 		slog.Error("reading the Second Copy folder failed: " + err.Error())
 	}
 	// Never look at the folder here: a network drive that's gone could hold up the page.
@@ -116,8 +122,7 @@ func secondCopyInfo(a *App) SecondCopyInfo {
 }
 
 func (a *App) hasSecondCopy() bool {
-	var set secondCopySetting
-	err := a.DB.Run(func(c *Conn) (err error) { set, err = secondCopyLoad(c, a.Config); return })
+	set, err := a.secondCopySetting()
 	return err == nil && set.Folder != ""
 }
 

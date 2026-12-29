@@ -534,17 +534,19 @@ var storedKinds = map[string]storedKind{
 		return d.By + " turned email off"
 	}},
 	storedBackupFailed: {"backup", settingsLink, func(d *activityDetail) string {
-		if d.Place == secondCopyBackups {
-			return "The Second Copy started failing: " + d.Reason
-		}
-		return "Backups started failing: " + d.Reason
+		return d.placeWords().started + ": " + d.Reason
 	}},
 	storedBackupRecovered: {"backup", settingsLink, func(d *activityDetail) string {
-		if d.Place == secondCopyBackups {
-			return "The Second Copy is working again: " + d.File
-		}
-		return "Backups are working again: " + d.File
+		return d.placeWords().is + " working again: " + d.File
 	}},
+}
+
+// placeWords is for the place a line is about, the backup folder unless it says otherwise.
+func (d *activityDetail) placeWords() placeWords {
+	if words, ok := wordsFor[d.Place]; ok {
+		return words
+	}
+	return wordsFor[mainBackups]
 }
 
 func noLink(*activityDetail) string       { return "" }

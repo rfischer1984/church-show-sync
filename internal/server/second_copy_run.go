@@ -139,8 +139,8 @@ func (a *App) copyRound(ctx context.Context, run *copyRun) error {
 // one an older version left without all its files, is skipped. A Lost File is left out of both.
 //
 // doubtful are files in the folder known to be damaged; settled are those with a good copy now.
-func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful hashSet) (newest *snapshot, settled hashSet, err error) {
-	c, err := a.openCopying(ctx, run, folder)
+func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful hashSet) (newest *storedBackup, settled hashSet, err error) {
+	c, err := a.openCopyFolder(ctx, run, folder)
 	if err != nil {
 		a.secondSpaceMeasured(ctx, nil)
 		if ctx.Err() == nil {
@@ -158,12 +158,12 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 	}
 
 	type wanted struct {
-		snapshot
+		storedBackup
 		kind *backupKind
 	}
 	var all []wanted
 	for _, k := range backupKinds {
-		kept := slices.DeleteFunc(snapshots(a.Config.BackupDir, k), func(s snapshot) bool { return s.info == nil || !s.info.Mode().IsRegular() })
+		kept := slices.DeleteFunc(backupsIn(a.Config.BackupDir, k), func(s storedBackup) bool { return s.info == nil || !s.info.Mode().IsRegular() })
 		for _, s := range kept[max(len(kept)-k.keep(a), 0):] {
 			all = append(all, wanted{s, k})
 		}
@@ -179,7 +179,7 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 		if i > 0 && (unusable || c.has(name, w.info.Size())) {
 			continue
 		}
-		made, err := c.backup(w.snapshot)
+		made, err := c.backup(w.storedBackup)
 		var source *sourceError
 		if i > 0 && errors.As(err, &source) {
 			slog.Warn("an older backup can't be copied to the Second Copy: "+err.Error(), slog.String("backup", w.path))
@@ -199,7 +199,7 @@ func (a *App) copyTo(ctx context.Context, run *copyRun, folder string, doubtful 
 			slog.Error("Second Copy saved, but removing older backups there failed: "+err.Error(), slog.String("folder", folder))
 		}
 	}
-	return &all[0].snapshot, c.settled, nil
+	return &all[0].storedBackup, c.settled, nil
 }
 
 // sourceError: the main backup folder doesn't have what a backup needs.
@@ -207,8 +207,8 @@ type sourceError struct{ error }
 
 func (e *sourceError) Unwrap() error { return e.error }
 
-// copying is one round of copying into an open folder. Paths in root are relative to it.
-type copying struct {
+// copyFolder is the Second Copy folder, open for one round of copying or checking. Paths in root are relative to it.
+type copyFolder struct {
 	ctx    context.Context
 	run    *copyRun // notes progress
 	folder string
@@ -222,18 +222,18 @@ type copying struct {
 	doubtful, settled hashSet
 }
 
-// openCopying opens the folder to copy into (openSecondCopy). The caller closes root.
-func (a *App) openCopying(ctx context.Context, run *copyRun, folder string) (*copying, error) {
+// openCopyFolder opens the folder to copy into (openSecondCopy). The caller closes root.
+func (a *App) openCopyFolder(ctx context.Context, run *copyRun, folder string) (*copyFolder, error) {
 	root, server, err := a.openSecondCopy(folder)
 	if err != nil {
 		return nil, err
 	}
-	c := &copying{ctx: ctx, run: run, folder: folder, root: root, server: server, a: a, main: &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}, settled: hashSet{}}
+	c := &copyFolder{ctx: ctx, run: run, folder: folder, root: root, server: server, a: a, main: &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}, settled: hashSet{}}
 	c.readLost()
 	return c, nil
 }
 
-func (c *copying) readLost() {
+func (c *copyFolder) readLost() {
 	c.lost = hashSet{}
 	for _, f := range c.a.BackupStatus(mainBackups).Lost {
 		c.lost[f.Hash] = true
@@ -242,7 +242,7 @@ func (c *copying) readLost() {
 
 // mayWrite is checked right before every write: the marker is still this server's, and nobody
 // ended the copy.
-func (c *copying) mayWrite() error {
+func (c *copyFolder) mayWrite() error {
 	if err := c.ctx.Err(); err != nil {
 		return err
 	}
@@ -257,13 +257,13 @@ func (c *copying) mayWrite() error {
 	return nil
 }
 
-func (c *copying) stat(path string) (fs.FileInfo, error) {
+func (c *copyFolder) stat(path string) (fs.FileInfo, error) {
 	info, err := c.root.Stat(path)
 	c.run.progress()
 	return info, err
 }
 
-func (c *copying) has(path string, size int64) bool {
+func (c *copyFolder) has(path string, size int64) bool {
 	info, err := c.stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Size() == size
 }
@@ -272,7 +272,7 @@ func (c *copying) has(path string, size int64) bool {
 func inFolder(hash BlobHash) string { return (&Blobs{root: "blobs"}).Path(hash) }
 
 // hasFile goes by a file's size, but for the doubtful ones, whose contents it reads.
-func (c *copying) hasFile(f storedFile) bool {
+func (c *copyFolder) hasFile(f storedFile) bool {
 	path := inFolder(f.hash)
 	if !c.has(path, f.size) {
 		return false
@@ -295,7 +295,7 @@ func (c *copying) hasFile(f storedFile) bool {
 
 // backup copies one backup, or only the files it lacks there when the database copy is already
 // in place (made is false then).
-func (c *copying) backup(s snapshot) (made bool, err error) {
+func (c *copyFolder) backup(s storedBackup) (made bool, err error) {
 	files, err := dbStoredFiles(s.path)
 	if err != nil {
 		return false, &sourceError{fmt.Errorf("couldn't read the backup: %w", err)}
@@ -336,7 +336,7 @@ func (c *copying) backup(s snapshot) (made bool, err error) {
 }
 
 // finish checks a database copy and gives it its real name.
-func (c *copying) finish(part string, s snapshot) error {
+func (c *copyFolder) finish(part string, s storedBackup) error {
 	if err := dbCheckIntegrity(filepath.Join(c.folder, part)); err != nil {
 		return fmt.Errorf("the copy of the database is damaged: %w", err)
 	}
@@ -354,7 +354,7 @@ func (c *copying) finish(part string, s snapshot) error {
 // storedFile copies one uploaded file under a temporary name, then renames it. It takes the first
 // copy with the right contents, from the main backup folder or the live data. With none it's a
 // sourceError, and the next main backup takes a closer look at the file.
-func (c *copying) storedFile(f storedFile) error {
+func (c *copyFolder) storedFile(f storedFile) error {
 	to := inFolder(f.hash)
 	shard := filepath.Dir(to)
 	if _, err := c.root.Stat(shard); err != nil {
@@ -398,7 +398,7 @@ func (c *copying) storedFile(f storedFile) error {
 
 // copyFile copies a file from the server and makes sure it's on the disk. It gives the SHA-256
 // of what it copied.
-func (c *copying) copyFile(from, to string) (BlobHash, error) {
+func (c *copyFolder) copyFile(from, to string) (BlobHash, error) {
 	in, err := os.Open(from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", &sourceError{err} // pruned since it was listed
@@ -457,7 +457,7 @@ func syncIn(root *os.Root, dir string) error {
 	return err
 }
 
-func (c *copying) list() ([]fs.DirEntry, error) {
+func (c *copyFolder) list() ([]fs.DirEntry, error) {
 	d, err := c.root.Open(".")
 	if err != nil {
 		return nil, err
@@ -468,17 +468,13 @@ func (c *copying) list() ([]fs.DirEntry, error) {
 
 // removeUnfinished removes database copies left by a server that stopped while copying, as
 // removeUnfinished does in the main folder.
-func (c *copying) removeUnfinished() error {
+func (c *copyFolder) removeUnfinished() error {
 	entries, err := c.list()
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		ours := slices.ContainsFunc(backupKinds, func(k *backupKind) bool { return strings.HasPrefix(e.Name(), k.prefix) })
-		if !ours || filepath.Ext(e.Name()) != ".partial" {
-			continue
-		}
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
+		if isLeftover(e) {
 			_ = c.root.Remove(e.Name())
 		}
 	}
@@ -487,7 +483,7 @@ func (c *copying) removeUnfinished() error {
 
 // prune removes kind k's oldest backups beyond keep. It goes by the time in the name, because a
 // drive may not keep file times.
-func (c *copying) prune(k *backupKind, keep int) error {
+func (c *copyFolder) prune(k *backupKind, keep int) error {
 	entries, err := c.list()
 	if err != nil {
 		return err

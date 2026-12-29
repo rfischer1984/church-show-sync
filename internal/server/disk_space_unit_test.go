@@ -165,7 +165,7 @@ func TestFoldersOnOneDiskNeedRoomForBoth(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer root.Close()
-			a.checkSecondSpace(&copying{ctx: t.Context(), folder: folder, root: root, server: server, main: &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}})
+			a.checkSecondSpace(&copyFolder{ctx: t.Context(), folder: folder, root: root, server: server, main: &Blobs{root: filepath.Join(a.Config.BackupDir, "blobs")}})
 			w := a.lowSpace()
 			return w[mainBackups], w[secondCopyBackups]
 		}

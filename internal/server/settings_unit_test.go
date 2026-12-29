@@ -56,7 +56,7 @@ func TestRunBackupOneAtATime(t *testing.T) {
 	if a.backingUp.Load() {
 		t.Fatal("the lock is still held")
 	}
-	if n := len(snapshots(a.Config.BackupDir, &nightlyBackups)); n > 2 {
+	if n := len(backupsIn(a.Config.BackupDir, &nightlyBackups)); n > 2 {
 		t.Fatalf("%d backups kept, want at most 2", n)
 	}
 }

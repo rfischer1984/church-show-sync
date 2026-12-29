@@ -24,8 +24,7 @@ func (a *App) checkSecondCopy(server context.Context, run *copyRun) {
 	defer cancel()
 	sc.mu.Lock()
 	sc.stopCheck = cancel
-	var set secondCopySetting
-	err := a.DB.Run(func(c *Conn) (err error) { set, err = secondCopyLoad(c, a.Config); return })
+	set, err := a.secondCopySetting()
 	sc.mu.Unlock()
 	s := a.BackupStatus(secondCopyBackups)
 	if ctx.Err() != nil || err != nil || set.Folder == "" || s.Failure != nil || s.LastGood == nil || !s.checkIsOld() {
@@ -53,7 +52,7 @@ func (a *App) checkSecondCopy(server context.Context, run *copyRun) {
 // ones from a good copy in the main backup folder or the live data, does the same for damaged
 // database copies, and notes what it found.
 func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string, between func()) error {
-	c, err := a.openCopying(ctx, run, folder)
+	c, err := a.openCopyFolder(ctx, run, folder)
 	if err != nil {
 		return err
 	}
@@ -77,7 +76,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string,
 		return err
 	}
 	var cantWrite error
-	checked := map[string]string{}
+	checked := map[string]checkResult{}
 	tried := hashSet{}
 	for _, e := range entries {
 		name := e.Name()
@@ -141,7 +140,7 @@ func (a *App) rereadSecondCopy(ctx context.Context, run *copyRun, folder string,
 
 // replaceDatabase replaces a damaged database copy with the main folder's, if that's still there
 // and good, and gives the files it records.
-func (c *copying) replaceDatabase(name string) ([]storedFile, error) {
+func (c *copyFolder) replaceDatabase(name string) ([]storedFile, error) {
 	path := filepath.Join(c.a.Config.BackupDir, name)
 	files, err := readBackup(path)
 	if err != nil {
@@ -153,7 +152,7 @@ func (c *copying) replaceDatabase(name string) ([]storedFile, error) {
 	}
 	part := name + ".partial"
 	if _, err = c.copyFile(path, part); err == nil {
-		err = c.finish(part, snapshot{path, info})
+		err = c.finish(part, storedBackup{path, info})
 	}
 	if err != nil {
 		_ = c.root.Remove(part)
@@ -164,7 +163,7 @@ func (c *copying) replaceDatabase(name string) ([]storedFile, error) {
 
 // rescueLost looks in the Second Copy for the main folder's lost files. A good copy goes into the
 // main backup folder, so the file is no longer lost.
-func (c *copying) rescueLost() {
+func (c *copyFolder) rescueLost() {
 	lost := c.a.BackupStatus(mainBackups).Lost
 	if len(lost) == 0 {
 		return
@@ -195,7 +194,7 @@ func (c *copying) rescueLost() {
 // rescue copies one file from the Second Copy into the main backup folder. ok is false when there's
 // no good copy; the error is the main folder's. Only the last rename waits for a main backup, so
 // reading from the drive holds nothing up.
-func (c *copying) rescue(f storedFile) (ok bool, err error) {
+func (c *copyFolder) rescue(f storedFile) (ok bool, err error) {
 	if !c.has(inFolder(f.hash), f.size) {
 		return false, nil
 	}

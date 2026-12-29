@@ -464,13 +464,10 @@ const seeBackups = "To see more, open Settings, then Backups, on the server's ad
 func emailTime(t int64) string { return time.Unix(t, 0).Format("2 January 2006 at 15:04 MST") }
 
 func failingEmail(place backupPlace, s BackupStatus, again bool) notice {
-	what, last, fix := "Backups are", "Last good backup: ", "Fix the cause, then press Back Up Now on the admin page to check. The server also tries again every hour."
-	if place == secondCopyBackups {
-		what, last, fix = "The Second Copy is", "Last good Second Copy: ", "Check that the drive is connected and has room. The server tries again every hour."
-	}
-	subject := what + " failing"
+	words := wordsFor[place]
+	subject := words.is + " failing"
 	if again {
-		subject = what + " still failing"
+		subject = words.is + " still failing"
 	}
 	good := "none recorded yet"
 	if s.LastGood != nil {
@@ -479,16 +476,14 @@ func failingEmail(place backupPlace, s BackupStatus, again bool) notice {
 	return notice{subject: subject, text: subject + ".\n\n" +
 		"Reason: " + s.Failure.Reason + "\n" +
 		"Failing since: " + emailTime(s.Failure.Since) + " (" + plural(s.Failure.Tries, "try", "tries") + ")\n" +
-		last + good + "\n\n" +
-		fix + "\n\n" + seeBackups + "\nYou'll get one reminder a day until it works again.\n"}
+		words.lastGood + good + "\n\n" +
+		words.fix + "\n\n" + seeBackups + "\nYou'll get one reminder a day until it works again.\n"}
 }
 
 func workingEmail(place backupPlace, made int64) notice {
-	subject, last := "Backups are working again", "Last good backup: "
-	if place == secondCopyBackups {
-		subject, last = "The Second Copy is working again", "Last good Second Copy: "
-	}
-	return notice{subject: subject, text: subject + ". You don't need to do anything.\n\n" + last + emailTime(made) + "\n"}
+	words := wordsFor[place]
+	subject := words.is + " working again"
+	return notice{subject: subject, text: subject + ". You don't need to do anything.\n\n" + words.lastGood + emailTime(made) + "\n"}
 }
 
 func lostEmail(files []TroubledFile) notice {
@@ -519,14 +514,12 @@ func lostEmail(files []TroubledFile) notice {
 }
 
 func lowEmail(place backupPlace, w SpaceWarning) notice {
-	disk, next := "The backup disk", "the next backup needs"
-	if place == secondCopyBackups {
-		disk, next = "The Second Copy disk", "the next copy needs"
-	}
+	words := wordsFor[place]
+	next := words.next
 	if w.Shared {
 		next = "the next backup and its Second Copy need"
 	}
-	subject := disk + " is low on space"
+	subject := words.disk + " is low on space"
 	return notice{subject: subject, text: subject + ".\n\nIt has " + byteWords(w.Free) + " free, and " + next + " about " + byteWords(w.Needed) +
 		". Make room on it before the next backup.\n\n" + seeBackups}
 }

@@ -25,12 +25,12 @@ import (
 // BackupFile is one backup database in the backup folder. Created is its file time; Manual
 // marks Back Up Now's. Check is "good", "damaged" or "not_checked" (backup_check.go).
 type BackupFile struct {
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	Created int64  `json:"created"`
-	Manual  bool   `json:"manual"`
-	Check   string `json:"check"`
-	mtime   int64  // nanoseconds, so backups made in the same second still sort newest first
+	Name    string      `json:"name"`
+	Size    int64       `json:"size"`
+	Created int64       `json:"created"`
+	Manual  bool        `json:"manual"`
+	Check   checkResult `json:"check"`
+	mtime   int64       // nanoseconds, so backups made in the same second still sort newest first
 }
 
 // BackupsInfo is the backup folder, its backups (newest first), whether one is running and
@@ -59,7 +59,7 @@ type BackupMade struct {
 func backupFiles(dir string) []BackupFile {
 	out := []BackupFile{}
 	for _, k := range backupKinds {
-		for _, s := range snapshots(dir, k) {
+		for _, s := range backupsIn(dir, k) {
 			info, err := os.Lstat(s.path)
 			if err != nil || !info.Mode().IsRegular() {
 				continue

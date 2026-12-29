@@ -28,13 +28,15 @@ import (
 // checkEvery is how often every backed-up file is reread.
 const checkEvery = 7 * 24 * time.Hour
 
-// How a backup in the list came out of its newest check.
+// checkResult is how a backup in the list came out of its newest check.
+type checkResult string
+
 const (
-	backupGood = "good"
+	backupGood checkResult = "good"
 	// backupDamaged: its database copy can't be read or fails SQLite's check.
-	backupDamaged = "damaged"
+	backupDamaged checkResult = "damaged"
 	// backupNotChecked: made by an older version, or a file it needs couldn't be repaired yet.
-	backupNotChecked = "not_checked"
+	backupNotChecked checkResult = "not_checked"
 )
 
 // checkIsOld: the last weekly check is a week old, or there was none.
@@ -42,13 +44,13 @@ func (s BackupStatus) checkIsOld() bool {
 	return s.LastCheck == nil || time.Since(time.Unix(*s.LastCheck, 0)) >= checkEvery
 }
 
-// allSnapshots is every backup in the folder, of every kind, oldest first.
-func allSnapshots(dir string) []snapshot {
-	var all []snapshot
+// allBackups is every backup in the folder, of every kind, oldest first.
+func allBackups(dir string) []storedBackup {
+	var all []storedBackup
 	for _, k := range backupKinds {
-		all = append(all, snapshots(dir, k)...)
+		all = append(all, backupsIn(dir, k)...)
 	}
-	slices.SortStableFunc(all, func(a, b snapshot) int { return a.modified().Compare(b.modified()) })
+	slices.SortStableFunc(all, func(a, b storedBackup) int { return a.modified().Compare(b.modified()) })
 	return all
 }
 
@@ -56,7 +58,7 @@ func allSnapshots(dir string) []snapshot {
 // While backups fail there's no check: the failure is what needs fixing first, and a check
 // that can't write its repairs would start over every hour.
 func weeklyCheckDue(a *App) bool {
-	all := allSnapshots(a.Config.BackupDir)
+	all := allBackups(a.Config.BackupDir)
 	s := a.BackupStatus(mainBackups)
 	if len(all) == 0 || s.Failure != nil {
 		return false
@@ -64,7 +66,7 @@ func weeklyCheckDue(a *App) bool {
 	if s.checkIsOld() {
 		return true
 	}
-	return slices.ContainsFunc(all, func(b snapshot) bool {
+	return slices.ContainsFunc(all, func(b storedBackup) bool {
 		return s.backupCheck(filepath.Base(b.path)) == backupNotChecked
 	})
 }
@@ -114,11 +116,11 @@ func rereadBackups(ctx context.Context, a *App) error {
 		return err
 	}
 
-	checked := map[string]string{}
+	checked := map[string]checkResult{}
 	unsaved := hashSet{} // files a backup needs that couldn't be replaced
 	var cantWrite error  // why
 	tried := hashSet{}   // files not good at first that have had their try
-	for _, b := range allSnapshots(dir) {
+	for _, b := range allBackups(dir) {
 		name := filepath.Base(b.path)
 		files, err := readBackup(b.path)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -162,11 +164,11 @@ func rereadBackups(ctx context.Context, a *App) error {
 
 // sumUpCheck notes what a weekly check found. A backup may have been made since the check began,
 // so it goes by the newest good one there is now. The caller holds mainFolder.
-func sumUpCheck(a *App, dir string, blobs *Blobs, checked map[string]string, damaged hashSet, cantWrite error) error {
+func sumUpCheck(a *App, dir string, blobs *Blobs, checked map[string]checkResult, damaged hashSet, cantWrite error) error {
 	before := a.BackupStatus(mainBackups)
 	var newest string
-	now := map[string]string{}
-	for _, b := range allSnapshots(dir) {
+	now := map[string]checkResult{}
+	for _, b := range allBackups(dir) {
 		name := filepath.Base(b.path)
 		now[name] = cmp.Or(checked[name], before.backupCheck(name))
 		if now[name] != backupDamaged {

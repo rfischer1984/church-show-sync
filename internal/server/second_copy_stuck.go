@@ -154,8 +154,8 @@ func (a *App) watchCopies() error {
 	if i < 0 {
 		return nil
 	}
-	var set secondCopySetting
-	if err := a.DB.Run(func(c *Conn) (err error) { set, err = secondCopyLoad(c, a.Config); return }); err != nil {
+	set, err := a.secondCopySetting()
+	if err != nil {
 		slog.Error("reading the Second Copy folder failed: " + err.Error())
 		return nil
 	}
@@ -167,7 +167,7 @@ func (a *App) watchCopies() error {
 	if run.idle%stuckMinutes != 0 && a.BackupStatus(secondCopyBackups).Failure != nil {
 		return nil // counted within the hour
 	}
-	err := errors.New("nothing was copied for an hour, because " + set.Folder + " doesn't respond. Check the drive and its connection. If the copy doesn't go on after that, restart the sync server.")
+	err = errors.New("nothing was copied for an hour, because " + set.Folder + " doesn't respond. Check the drive and its connection. If the copy doesn't go on after that, restart the sync server.")
 	run.noted, run.again = true, true
 	a.backupFailed(secondCopyBackups, err)
 	a.spaceMeasured(secondCopyBackups, nil)

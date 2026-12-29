@@ -203,7 +203,7 @@ func (a *App) measureMain() (*spaceMeasure, error) {
 }
 
 // checkSecondSpace measures the disk of the folder being copied to.
-func (a *App) checkSecondSpace(c *copying) {
+func (a *App) checkSecondSpace(c *copyFolder) {
 	m, err := a.measureSecond(c)
 	if err != nil && c.ctx.Err() == nil {
 		slog.Warn("couldn't check the Second Copy folder's free space: " + err.Error())
@@ -221,7 +221,7 @@ func (a *App) secondSpaceMeasured(ctx context.Context, m *spaceMeasure) {
 	}
 }
 
-func (a *App) measureSecond(c *copying) (*spaceMeasure, error) {
+func (a *App) measureSecond(c *copyFolder) (*spaceMeasure, error) {
 	if err := c.mayWrite(); err != nil {
 		return nil, err
 	}

@@ -23,6 +23,25 @@ const mainBackups backupPlace = "main"
 
 var backupPlaces = []backupPlace{mainBackups, secondCopyBackups}
 
+// placeWords is what admins read about a place: is starts a sentence that ends with "failing" or
+// "working again", lastGood and disk go with a time and a size, and fix is what to do.
+type placeWords struct {
+	is, started, lastGood, fix, disk, next string
+}
+
+var wordsFor = map[backupPlace]placeWords{
+	mainBackups: {
+		is: "Backups are", started: "Backups started failing", lastGood: "Last good backup: ",
+		fix:  "Fix the cause, then press Back Up Now on the admin page to check. The server also tries again every hour.",
+		disk: "The backup disk", next: "the next backup needs",
+	},
+	secondCopyBackups: {
+		is: "The Second Copy is", started: "The Second Copy started failing", lastGood: "Last good Second Copy: ",
+		fix:  "Check that the drive is connected and has room. The server tries again every hour.",
+		disk: "The Second Copy disk", next: "the next copy needs",
+	},
+}
+
 // BackupStatus is how backups to one place are going. LastGood is when the newest complete
 // backup was made (null: none since the server started keeping this). Failure is null unless
 // the newest try failed.
@@ -41,7 +60,7 @@ type BackupStatus struct {
 	Damaged []BlobHash `json:"damaged"`
 	// Checked is how each backup came out of its newest check, by file name. One it doesn't
 	// have is Not Checked.
-	Checked map[string]string `json:"checked"`
+	Checked map[string]checkResult `json:"checked"`
 }
 
 // TroubledFile is an uploaded file with no good copy in the live data. Damaged: it's there but
@@ -68,7 +87,7 @@ func (s BackupStatus) doubtful() hashSet {
 }
 
 // backupCheck is how the backup named file came out of its newest check.
-func (s BackupStatus) backupCheck(file string) string {
+func (s BackupStatus) backupCheck(file string) checkResult {
 	return cmp.Or(s.Checked[file], backupNotChecked)
 }
 
@@ -161,7 +180,7 @@ func (a *App) backupWorked(place backupPlace, file string, made int64, review fi
 	next := a.backupStatus.current(a.DB, place)
 	next.LastGood, next.Failure = &made, nil
 	next.reviewed(review, next.doubtful(), place == mainBackups && a.hasSecondCopy())
-	checked := map[string]string{file: backupGood}
+	checked := map[string]checkResult{file: backupGood}
 	for name, check := range next.Checked {
 		if name != file {
 			checked[name] = check
@@ -174,7 +193,7 @@ func (a *App) backupWorked(place backupPlace, file string, made int64, review fi
 
 // backupsChecked notes a finished weekly check: how each backup came out, the files found
 // damaged and, when it could look at them all, how the newest backup's files are.
-func (a *App) backupsChecked(place backupPlace, checked map[string]string, damaged hashSet, review *fileReview) {
+func (a *App) backupsChecked(place backupPlace, checked map[string]checkResult, damaged hashSet, review *fileReview) {
 	a.backupStatus.mu.Lock()
 	defer a.backupStatus.mu.Unlock()
 	next := a.backupStatus.current(a.DB, place)

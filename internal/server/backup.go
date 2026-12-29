@@ -2,10 +2,10 @@ package server
 
 // Nightly backups and restores.
 //
-// A backup is a database snapshot (`sync-<unix time>.sqlite`, or `manual-sync-<unix time>.sqlite`
+// A backup is a copy of the database (`sync-<unix time>.sqlite`, or `manual-sync-<unix time>.sqlite`
 // for the admin page's Back Up Now) plus every file in `blobs/`.
-// Files never change, so the snapshot is taken first and the files copied after: every file
-// the snapshot points at already exists by then. The snapshot has a temporary name until every
+// Files never change, so the database is copied first and the files after: every file
+// the copy points at already exists by then. The copy has a temporary name until every
 // file is there and checked, and the rename to its real name is the last step. So a name in the
 // list always means a complete backup, and a Failed Backup never shows up in it. Only a Lost File,
 // with no good copy anywhere, may be missing from one: the admin is told, and backups go on.
@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ func (k *backupKind) owns(name string) bool {
 }
 
 // RunBackup takes one nightly backup now and keeps only the newest few (the Backups to keep
-// setting). Returns the snapshot's path. The nightly job and `suite-sync backup` use it.
+// setting). Returns the backup's path. The nightly job and `suite-sync backup` use it.
 func RunBackup(a *App) (string, error) { return runBackup(a, &nightlyBackups) }
 
 // runBackup takes one backup of kind k now, notes how it went (backup_status.go) and, only after
@@ -108,7 +109,7 @@ func makeBackup(a *App, k *backupKind, dir string, doubtful hashSet) (path strin
 			_ = os.Remove(tmp)
 		}
 	}()
-	if err := dbSnapshot(a.Config.DBPath(), tmp); err != nil {
+	if err := dbCopyLive(a.Config.DBPath(), tmp); err != nil {
 		return "", 0, review, fmt.Errorf("couldn't copy the database: %w", err)
 	}
 	info, err := os.Stat(tmp)
@@ -157,55 +158,61 @@ func checkBackup(db string, blobs *Blobs, files []storedFile) error {
 	return nil
 }
 
-// removeUnfinished removes database copies left by a server that stopped during a backup. Ones
-// less than a day old stay, because `suite-sync backup` may be making one now.
+// removeUnfinished removes database copies left by a server that stopped during a backup.
 func removeUnfinished(dir string) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		ours := slices.ContainsFunc(backupKinds, func(k *backupKind) bool { return strings.HasPrefix(e.Name(), k.prefix) })
-		if !ours || filepath.Ext(e.Name()) != ".partial" {
-			continue
-		}
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
+		if isLeftover(e) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
 }
 
-// snapshot is one backup file. info is nil when it couldn't be read (it sorts first).
-type snapshot struct {
+// isLeftover: a database copy that was never finished. Ones less than a day old don't count,
+// because `suite-sync backup` may be making one now.
+func isLeftover(e fs.DirEntry) bool {
+	ours := slices.ContainsFunc(backupKinds, func(k *backupKind) bool { return strings.HasPrefix(e.Name(), k.prefix) })
+	if !ours || filepath.Ext(e.Name()) != ".partial" {
+		return false
+	}
+	info, err := e.Info()
+	return err == nil && time.Since(info.ModTime()) > 24*time.Hour
+}
+
+// storedBackup is one backup's database copy. info is nil when it couldn't be read (it sorts first).
+type storedBackup struct {
 	path string
 	info os.FileInfo
 }
 
-func (s snapshot) modified() time.Time {
+func (s storedBackup) modified() time.Time {
 	if s.info == nil {
 		return time.Time{}
 	}
 	return s.info.ModTime()
 }
 
-// snapshots is every backup of kind k in the backup folder, oldest first.
-func snapshots(dir string, k *backupKind) []snapshot {
+// backupsIn is every backup of kind k in the backup folder, oldest first.
+func backupsIn(dir string, k *backupKind) []storedBackup {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var v []snapshot
+	var v []storedBackup
 	for _, e := range entries {
 		if !k.owns(e.Name()) {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
 		info, _ := os.Stat(p)
-		v = append(v, snapshot{p, info})
+		v = append(v, storedBackup{p, info})
 	}
 	sort.SliceStable(v, func(i, j int) bool { return v[i].modified().Before(v[j].modified()) })
 	return v
 }
 
 func prune(dir string, k *backupKind, keep int) error {
-	all := snapshots(dir, k)
+	all := backupsIn(dir, k)
 	for i := 0; i < len(all)-keep; i++ {
 		if err := os.Remove(all[i].path); err != nil {
 			return err
@@ -262,7 +269,7 @@ func nightlyOnce(a *App) {
 
 // nightlyBackupDue: the newest nightly backup is more than a day old, or there's none.
 func nightlyBackupDue(dir string) bool {
-	s := snapshots(dir, &nightlyBackups)
+	s := backupsIn(dir, &nightlyBackups)
 	if len(s) == 0 {
 		return true
 	}
@@ -272,23 +279,23 @@ func nightlyBackupDue(dir string) bool {
 
 // StageRestore stages a backup to be restored at the next start. Works on a copy, never the
 // backup itself. The backup's files (its `blobs/` folder) are copied in now.
-func StageRestore(config *Config, snapshot string) error {
-	if info, err := os.Stat(snapshot); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("there's no backup at %s", snapshot)
+func StageRestore(config *Config, backup string) error {
+	if info, err := os.Stat(backup); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("there's no backup at %s", backup)
 	}
 	if err := ensureDir(config.Data); err != nil {
 		return err
 	}
 	tmp := filepath.Join(config.Data, "restore.partial")
 	_ = os.Remove(tmp)
-	if err := copyFile(snapshot, tmp, false); err != nil {
+	if err := copyFile(backup, tmp, false); err != nil {
 		return err
 	}
 	if err := dbPrepareRestore(tmp); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if b := filepath.Join(filepath.Dir(snapshot), "blobs"); isDir(b) {
+	if b := filepath.Join(filepath.Dir(backup), "blobs"); isDir(b) {
 		if err := copyMissing(b, filepath.Join(config.Data, "blobs")); err != nil {
 			return err
 		}

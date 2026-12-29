@@ -344,9 +344,9 @@ func dbPrune(c *Conn, set *Settings) error {
 
 // ------------------------------------------------------------------ backups and restores
 
-// dbSnapshot writes a consistent copy of the live database at dest (which must not exist
+// dbCopyLive writes a consistent copy of the live database at dest (which must not exist
 // yet). Uses its own connection, so the server keeps answering while it runs.
-func dbSnapshot(live, dest string) error {
+func dbCopyLive(live, dest string) error {
 	d, err := connect(live)
 	if err != nil {
 		return err

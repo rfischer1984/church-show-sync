@@ -114,7 +114,7 @@ func TestCopyThatHangsShowsAsFailing(t *testing.T) {
 	}
 
 	answer()
-	newest := snapshots(a.Config.BackupDir, &nightlyBackups)
+	newest := backupsIn(a.Config.BackupDir, &nightlyBackups)
 	want := filepath.Base(newest[len(newest)-1].path)
 	eventually(t, "the drive catching up", func() bool {
 		return a.BackupStatus(secondCopyBackups).Failure == nil && exists(filepath.Join(folder, want)) && a.secondCopy.count() == 0

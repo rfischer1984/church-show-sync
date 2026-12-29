@@ -110,11 +110,11 @@ func TestSecondCopyStatusFollowsTheFolder(t *testing.T) {
 }
 
 // An older backup that the main folder can't supply doesn't stop the newer ones.
-func TestIncompleteOlderBackupIsLeftOut(t *testing.T) {
+func TestOlderBackupWithoutAllItsFilesIsLeftOut(t *testing.T) {
 	a, folder := secondCopyApp(t, "usb")
 	undo := failNextBackups(t, a) // records a file the backup folder doesn't get
 	old := filepath.Join(a.Config.BackupDir, "sync-1000.sqlite")
-	if err := dbSnapshot(a.Config.DBPath(), old); err != nil {
+	if err := dbCopyLive(a.Config.DBPath(), old); err != nil {
 		t.Fatal(err)
 	}
 	then := time.Now().Add(-48 * time.Hour)
@@ -154,7 +154,7 @@ func TestSecondCopyKeepsTheNewest(t *testing.T) {
 func TestCopyStopsWhenTheMarkerGoes(t *testing.T) {
 	a, folder := secondCopyApp(t, "usb")
 	hourlyCheck(a)
-	c, err := a.openCopying(context.Background(), nil, folder)
+	c, err := a.openCopyFolder(context.Background(), nil, folder)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestCopyStopsWhenTheMarkerGoes(t *testing.T) {
 	if err := os.Remove(filepath.Join(folder, secondCopyMarker)); err != nil {
 		t.Fatal(err)
 	}
-	newest := snapshots(a.Config.BackupDir, &nightlyBackups)[0]
+	newest := backupsIn(a.Config.BackupDir, &nightlyBackups)[0]
 	if err := os.Remove(filepath.Join(folder, filepath.Base(newest.path))); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestCopyStopsWhenTheMarkerGoes(t *testing.T) {
 func TestCheckStopsWhenTheMarkerGoes(t *testing.T) {
 	a, folder := secondCopyApp(t, "usb")
 	hourlyCheck(a)
-	name := filepath.Base(snapshots(folder, &nightlyBackups)[0].path)
+	name := filepath.Base(backupsIn(folder, &nightlyBackups)[0].path)
 	bad := filepath.Join(folder, "blobs", "ab", "ab"+strings.Repeat("0", 62))
 	if err := os.MkdirAll(filepath.Dir(bad), 0o755); err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestSecondCopyIsRereadEveryWeek(t *testing.T) {
 	if a.BackupStatus(secondCopyBackups).LastCheck == nil {
 		t.Fatal("the first check comes with the first copy")
 	}
-	copyOf := snapshots(folder, &nightlyBackups)[0].path
+	copyOf := backupsIn(folder, &nightlyBackups)[0].path
 	if err := os.WriteFile(copyOf, []byte("damaged"), 0o644); err != nil {
 		t.Fatal(err)
 	}
