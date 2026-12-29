@@ -248,7 +248,7 @@ button.link { padding: 2px 0; border: 0; background: none; color: var(--accent2)
 button.link:hover:not(:disabled) { background: none; color: var(--accent-hover); }
 #backup-list td:last-child { text-align: right; }
 #troubled-files td { white-space: normal; }
-#troubled-files .who { overflow-wrap: anywhere; }
+#troubled-files .who, #safety-list .who { overflow-wrap: anywhere; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; background: var(--field); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 
 /* Sync Activity */

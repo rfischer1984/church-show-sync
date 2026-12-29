@@ -324,6 +324,18 @@ export interface BackupsInfo {
   second_copy: SecondCopy;
   /** The places whose disk is too full for the next backup. */
   low_space: { main: SpaceWarning | null; second_copy: SpaceWarning | null };
+  /** Newest first. They aren't Backups: they hold only the database. */
+  safety_copies: SafetyCopy[];
+}
+
+/** The database as it was before a different server version first used it. */
+export interface SafetyCopy {
+  path: string;
+  size: number;
+  created: number;
+  /** The version before, "unknown" when it didn't record itself. */
+  from: string;
+  to: string;
 }
 
 /** A disk with less free than the next backup needs, in bytes. */

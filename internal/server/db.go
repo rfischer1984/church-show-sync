@@ -66,10 +66,17 @@ func connect(path string) (*sql.DB, error) {
 // because the Rust server refuses a database with a newer user_version, and it ignores tables
 // and indexes it doesn't know (SQLite keeps the indexes up to date for it), so switching back
 // still works.
-var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable}
+var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable, lastVersionTable}
 
-// OpenDB opens (and if needed creates and migrates) the database.
+// errNewerDatabase: the database's schema is newer than this server knows.
+var errNewerDatabase = errors.New("this database was made by a newer version of Church Show Sync")
+
+// OpenDB opens (and if needed creates and migrates) the database. If another version used it
+// last, a Safety Copy comes first (safety_copy.go).
 func OpenDB(path string) (*DB, error) {
+	if err := ensureSafetyCopy(path); err != nil {
+		return nil, err
+	}
 	d, err := connect(path)
 	if err != nil {
 		return nil, err
@@ -88,7 +95,10 @@ func OpenDB(path string) (*DB, error) {
 			}
 		}
 		// Computers the Rust server signed out while it ran.
-		return deviceInfoForget(c)
+		if err := deviceInfoForget(c); err != nil {
+			return err
+		}
+		return lastVersionRecord(c)
 	})
 	if err != nil {
 		d.Close()
@@ -214,7 +224,7 @@ func migrate(c *Conn) error {
 			return err
 		}
 		if v > Schema {
-			return errors.New("this database was made by a newer version of Church Show Sync")
+			return errNewerDatabase
 		}
 		if v < 1 {
 			if err := c.ExecBatch(schemaV1); err != nil {
@@ -364,9 +374,14 @@ type storedFile struct {
 	size int64
 }
 
+// backupAddress is a finished database copy's address, for reading it without a file beside it.
+func backupAddress(path string) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath() + "?mode=ro&immutable=1"
+}
+
 // openBackup runs f on a finished database copy, without changing it or writing beside it.
 func openBackup(path string, f func(c *Conn) error) error {
-	d, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro&immutable=1")
+	d, err := sql.Open("sqlite", backupAddress(path))
 	if err != nil {
 		return err
 	}

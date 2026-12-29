@@ -32,6 +32,10 @@ _Avoid_: Partial backup, incomplete backup
 The same **Backups** kept in another folder an admin chose, meant to be on a different disk.
 _Avoid_: Mirror, replica, offsite backup
 
+**Safety Copy**:
+A copy of only the database, made before a different server version first uses it. It isn't a **Backup**, because it holds no uploaded files.
+_Avoid_: Snapshot, pre-update backup
+
 **Lost File**:
 An uploaded file the server should have, but that is gone or damaged in both the live data and every **Backup** folder.
 _Avoid_: Missing file, orphan

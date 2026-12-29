@@ -471,6 +471,11 @@
         <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <div id="safety-copies" hidden>
+          <h3>Safety Copies</h3>
+          <p class="muted">Before a different server version first uses the database, the server copies it. The newest two are kept. They restore with the same command, and hold no uploaded files because those are already in place.</p>
+          <ul id="safety-list"></ul>
+        </div>
         <h3 id="copy-title">Second Copy</h3>
         <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
         <div class="warning" id="copy-warning" role="status" hidden>
