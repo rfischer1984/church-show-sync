@@ -194,7 +194,9 @@ To restore from the Second Copy, use its folder instead, such as `/second-copy/s
 
 The command checks every file. It replaces missing and damaged files on the server with good copies from the backup, and lists any it couldn't restore.
 
-The mail password isn't in backups, so on a new server type it again under Email. The key for Local Connections isn't either, so each computer asks to compare the new Server Code.
+The mail password isn't in backups, so on a new server type it again under Email.
+
+The key for Local Connections isn't in backups either. On a new server they're off after a restore, unless the setup file turns them on. If the new server replaces the old one, turn them on under Settings. Each computer then asks to compare the new Server Code. If it's only a trial copy, leave them off: it has the same ID as the real server, and computers would see it as that server with another code.
 
 ## Update
 

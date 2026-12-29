@@ -1,6 +1,9 @@
 package server
 
-import "database/sql"
+import (
+	"database/sql"
+	"log/slog"
+)
 
 // localTable is a Go-only one-row table (goOnlyTables) for the Local Connections card
 // (local_settings.go). turned_on is null when the setup file decides, name is "" for the default
@@ -88,6 +91,30 @@ func localSave(c *Conn, cfg *Config, before localSettings, change *LocalSave, by
 		return before, err
 	}
 	return after, nil
+}
+
+// localForgetOn clears a saved "on" in a database that's about to be restored, so the setup file
+// decides.
+func localForgetOn(staged string) error {
+	d, err := connect(staged)
+	if err != nil {
+		return err
+	}
+	err = withConn(d, func(c *Conn) error {
+		if err := c.ExecBatch(localTable); err != nil {
+			return err
+		}
+		n, err := c.Changed("UPDATE local_settings SET turned_on = NULL WHERE turned_on = 1")
+		if n > 0 {
+			slog.Warn("restore: this server had no key for Local Connections, so turning them on wasn't restored. Turn them on in Settings if this server replaces the old one")
+		}
+		return err
+	})
+	d.Close()
+	if err != nil {
+		return err
+	}
+	return syncFile(staged)
 }
 
 func onWords(on bool) string {

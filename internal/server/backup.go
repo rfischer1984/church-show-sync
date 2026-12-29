@@ -377,6 +377,13 @@ func applyPendingRestore(config *Config) error {
 	if err := dbKeepBackupSettings(staged, config.DBPath()); err != nil {
 		return err
 	}
+	if !exists(filepath.Join(config.Data, identityFile)) {
+		// This may be a trial copy on another computer. It would look like the real server on the
+		// network, with another key, so somebody has to turn Local Connections on here.
+		if err := localForgetOn(staged); err != nil {
+			return err
+		}
+	}
 	if err := dbRetire(config.DBPath(), filepath.Join(config.Data, fmt.Sprintf("before-restore-%d", now()))); err != nil {
 		return err
 	}

@@ -49,23 +49,21 @@ function pageAddress(): string {
 function updateLocal(): void {
   $<HTMLButtonElement>('local-save').disabled = !Object.keys(localChanges()).length;
   const address = pageAddress();
-  const suggest = $('local-web-suggest');
-  if (!loadedLocal || !address || webInput.value.trim()) {
-    suggest.replaceChildren();
-  } else if (!suggest.firstChild) {
-    const use = actionButton('Use ' + address, () => {
-      webInput.value = address;
-      updateLocal();
-      webInput.focus();
-    });
-    use.classList.add('link');
-    suggest.replaceChildren(h('small', { text: 'You opened this page at a web address. ' }), use);
-  }
+  const filled = !!loadedLocal && !loadedLocal.web_address && !!address && webInput.value.trim() === address;
+  $('local-web-unsaved').textContent = filled ? 'Filled in from the address of this page. It isn\'t saved until you choose Save.' : '';
+}
+
+/** Whether the admin changed something. The Web Address the page filled in doesn't count. */
+function adminChanged(): boolean {
+  const changes = localChanges();
+  if (!loadedLocal?.web_address && changes.web_address === pageAddress()) delete changes.web_address;
+  return Object.keys(changes).length > 0;
 }
 
 /** What the server does now. It doesn't touch the controls. */
 function showLocalState(info: LocalInfo): void {
   $('local-warning').hidden = !info.problem;
+  $('local-no-web').hidden = !info.on || !!info.web_address;
   $('local-problem').textContent = info.problem;
   const code = info.server_code ?? '';
   $('local-code-box').hidden = !code;
@@ -113,8 +111,13 @@ export function showLocal(): void {
   void load(localSay, async current => {
     const info = await api<LocalInfo>('GET', localUrl);
     if (!current() || !still()) return;
-    if (Object.keys(localChanges()).length) showLocalState(info);
-    else fillLocal(info);
+    if (adminChanged()) {
+      showLocalState(info);
+      return;
+    }
+    fillLocal(info);
+    if (!info.web_address) webInput.value = pageAddress();
+    updateLocal();
   });
 }
 
@@ -125,6 +128,7 @@ export function resetLocal(): void {
   for (const box of [onInput, announceInput]) box.checked = false;
   for (const box of [nameInput, webInput]) box.value = '';
   $('local-warning').hidden = true;
+  $('local-no-web').hidden = true;
   $('local-code-box').hidden = true;
   $('local-code').textContent = '';
   $('local-code').removeAttribute('aria-label');

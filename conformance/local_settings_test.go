@@ -133,9 +133,13 @@ func TestComputersLearnTheServersNameAndWebAddress(t *testing.T) {
 		"Admin changed the server's name from Church Show Sync to Grace Church",
 	})
 
+	eq(t, get(s.saveLocal(M{"web_address": "https://[2001:DB8:0::1]:08443"}), "web_address"), "https://[2001:db8::1]:8443")
+	eq(t, get(s.saveLocal(M{"web_address": "https://203.0.113.9:0443"}), "web_address"), "https://203.0.113.9")
+	s.saveLocal(M{"web_address": ""})
+
 	const wrongAddress = "The Web Address must be like https://sync.example.org, with nothing after the name."
 	for _, bad := range []string{"http://sync.example.org", "sync.example.org", "https://", "https://sync.example.org/admin", "https://sync.example.org/?a=1", "https://sync.example.org/#a",
-		"https://pat@sync.example.org", "https://sync.example.org:0", "https://sync.example.org:99999", "https://sync example.org", "https://" + strings.Repeat("a", 254)} {
+		"https://pat@sync.example.org", "https://sync.example.org:0", "https://sync.example.org:99999", "https://sync..example.org", "https://sync.example.org.", "https://2130706433", "https://[2001:db8::1%25en0]", "https://[::ffff:203.0.113.9]", "https://[::ffff:cb00:7109]", "https://sync.1", "https://synç.example.org", "https://sync example.org", "https://" + strings.Repeat("a", 254)} {
 		errorIs(t, s.json("PUT", localURL, s.adminPage, M{"name": "Not saved", "web_address": bad}), 400, wrongAddress)
 	}
 	for _, near := range []string{"https://192.168.1.20", "https://localhost:8443", "https://[fd00::5]"} {
@@ -281,4 +285,29 @@ func TestRestoreKeepsLocalSettingsTheBackupDoesntKnow(t *testing.T) {
 	}
 	eq(t, restore(strippedBackup(t, before, "DROP TABLE local_settings")), saved)
 	eq(t, get(restore(before), "on"), false)
+}
+
+// A backup put on another computer may be a trial copy, so it doesn't start as the same server there.
+// The setup file still decides.
+func TestLocalConnectionsAreOffAfterARestoreOnAnotherComputer(t *testing.T) {
+	s := setNew(t, "SYNC_LOCAL_LISTEN="+freePort(t))
+	s.firstBackup()
+	s.saveLocal(M{"on": true, "announce": false, "name": "Grace Church", "web_address": "https://sync.example.org"})
+	backup := filepath.Join(s.dir, "backups", s.backUpNow())
+	for setup, on := range map[string]bool{"SYNC_LOCAL=": false, "SYNC_LOCAL=1": true} {
+		n := &setSetup{T: &T{t: t, dir: t.TempDir(), extra: []string{setup, "SYNC_LOCAL_LISTEN=" + freePort(t)}}, t: t}
+		t.Cleanup(n.stop)
+		n.cli("", "restore", backup)
+		n.start()
+		n.adminPage = n.login("admin@x.org", "suite-admin", "Admin page")
+		info := n.call("GET", localURL, n.adminPage, nil).V
+		eq(t, []any{get(info, "on"), get(info, "name"), get(info, "announce"), get(info, "web_address")}, []any{on, "Grace Church", false, "https://sync.example.org"})
+		eq(t, strings.Contains(n.log.String(), "turning them on wasn't restored"), true)
+		// Once it's on there, a later restore leaves it on.
+		n.saveLocal(M{"on": true})
+		n.cli("", "restore", backup)
+		n.restart()
+		n.adminPage = n.login("admin@x.org", "suite-admin", "Admin page")
+		eq(t, get(n.call("GET", localURL, n.adminPage, nil).V, "source"), "saved")
+	}
 }

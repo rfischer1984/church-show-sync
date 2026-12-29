@@ -30,6 +30,10 @@ The key is in `local-identity.pem` in the data folder. It isn't in backups or Sa
 
 The server accepts these connections only from private network addresses. Don't forward port 47811 on your router, because Docker can hide where a visitor comes from.
 
+Someone on your network without an account can't use up the server's connections. The number of Local Connections is limited, new ones replace those that haven't signed in, and a sign-in has to arrive within 10 seconds, or 30 seconds over the internet.
+
+Anyone can ask the server to prove that its saved Web Address is its own. It answers with its public key and a signature, and signs for no other address.
+
 While it's announcing itself, the server sends its name, ID and port to everyone on its network every five seconds. You can turn that off.
 
 ## The first admin

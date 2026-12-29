@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -102,22 +103,37 @@ func parseWebAddress(s string) (string, error) {
 		return "", bad
 	}
 	host, port := strings.ToLower(u.Hostname()), u.Port()
-	if host == "" || !mailHost(host) {
+	ip, err := netip.ParseAddr(host)
+	if err == nil && ip.Zone() == "" && !ip.Is4In6() {
+		host = ip.String()
+	} else if !webName(host) {
 		return "", bad
 	}
-	if ip, err := netip.ParseAddr(host); err == nil && onOwnNetwork(ip) || onThisComputer(host) {
+	if err == nil && onOwnNetwork(ip) || onThisComputer(host) {
 		return "", apiErr(http.StatusBadRequest, "That address only works near the server. The Web Address is for computers away from church.")
 	}
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	if port == "" || port == "443" {
+	if port == "" {
 		return "https://" + host, nil
 	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
 		return "", bad
 	}
-	return "https://" + host + ":" + port, nil
+	if n == 443 {
+		return "https://" + host, nil
+	}
+	return "https://" + host + ":" + strconv.FormatUint(n, 10), nil
+}
+
+// webName reports whether every program reads host as the same name. Browsers and Church Show take
+// one that ends in a number for an IP address, such as 2130706433 for 127.0.0.1.
+func webName(host string) bool {
+	parts := strings.Split(host, ".")
+	last := parts[len(parts)-1]
+	return mailHost(host) && !strings.Contains(host, ":") && !slices.Contains(parts, "") && !strings.ContainsAny(last[:1], "0123456789")
 }
 
 // ------------------------------------------------------------------ routes

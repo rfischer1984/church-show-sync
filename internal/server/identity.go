@@ -32,7 +32,7 @@ const identityFile = "local-identity.pem"
 
 type localIdentity struct {
 	cert tls.Certificate
-	// key and code are what keyAndCode gives.
+	// key and code are what keyAndCode gives. Only openIdentity works them out.
 	key, code string
 }
 
@@ -70,12 +70,27 @@ func keyAndCode(spki []byte) (key, code string) {
 // openIdentity reads this server's identity, or makes it the first time. A damaged file is an
 // error: a new key would tell every computer that the server's identity changed.
 func openIdentity(cfg *Config) (*localIdentity, error) {
-	b, err := os.ReadFile(filepath.Join(cfg.Data, identityFile))
+	id, err := readIdentity(cfg)
 	if errors.Is(err, fs.ErrNotExist) {
-		if b, err = newIdentity(); err == nil {
-			err = savePrivate(cfg, identityFile, b)
+		var b []byte
+		if b, err = newIdentity(); err != nil {
+			return nil, err
 		}
+		if err = savePrivate(cfg, identityFile, b); err != nil {
+			return nil, err
+		}
+		id, err = readIdentity(cfg)
 	}
+	if err != nil {
+		return nil, err
+	}
+	id.key, id.code = keyAndCode(id.cert.Leaf.RawSubjectPublicKeyInfo)
+	return id, nil
+}
+
+// readIdentity reads the file, and makes nothing when there's none.
+func readIdentity(cfg *Config) (*localIdentity, error) {
+	b, err := os.ReadFile(filepath.Join(cfg.Data, identityFile))
 	if err != nil {
 		return nil, err
 	}
@@ -84,9 +99,7 @@ func openIdentity(cfg *Config) (*localIdentity, error) {
 		// Its own words could quote the file.
 		return nil, errors.New(identityFile + " in the data folder is damaged. Remove it to make a new key. Each computer then asks to check the new Server Code.")
 	}
-	id := &localIdentity{cert: cert}
-	id.key, id.code = keyAndCode(cert.Leaf.RawSubjectPublicKeyInfo)
-	return id, nil
+	return &localIdentity{cert: cert}, nil
 }
 
 // newIdentity is a new key and its certificate, as PEM. The key is ECDSA P-256, which every TLS

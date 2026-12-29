@@ -584,6 +584,10 @@
           <p id="local-problem"></p>
           <p>The server keeps trying. Until it works, computers can only use the Web Address.</p>
         </div>
+        <div class="notice" id="local-no-web" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>No Web Address is saved</b></p>
+          <p>If this server has a web address, save it below. Without it, computers that sign in there can't find the local address, and computers that sign in here can't sync away from church. If the server has none, there's nothing to do.</p>
+        </div>
         <div id="local-code-box" hidden>
           <h3>Server Code</h3>
           <p class="server-code" id="local-code" role="img"></p>
@@ -593,7 +597,7 @@
         <fieldset class="team-fields setting-fields" id="local-fields" aria-labelledby="local-title">
           <div class="setting">
             <label class="check"><input id="local-on" type="checkbox" aria-describedby="local-on-help local-on-source"> Accept Local Connections</label>
-            <small class="help" id="local-on-help">If you turn this off, computers stop connecting right away. Files already on their way get up to 5 minutes to finish.</small>
+            <small class="help" id="local-on-help">If you turn this off, computers stop connecting right away. Files already on their way get up to 5 minutes to finish. Leave it off on a trial copy made from a backup, because computers would see it as this server with another code.</small>
             <div class="source" id="local-on-source"></div>
           </div>
           <div class="setting">
@@ -608,10 +612,10 @@
           <div class="setting">
             <div class="narrow">
               <label for="local-web">Web Address</label>
-              <input id="local-web" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="300" placeholder="https://sync.example.org" aria-describedby="local-web-help">
+              <input id="local-web" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="300" placeholder="https://sync.example.org" aria-describedby="local-web-help local-web-unsaved">
             </div>
             <small class="help" id="local-web-help">Computers learn this address from here and use it away from church. If it's wrong, they can't sync there. Leave it empty if the server has none.</small>
-            <div class="source" id="local-web-suggest"></div>
+            <div class="source" id="local-web-unsaved" role="status"></div>
           </div>
           <div class="setting-row"><button class="primary" type="button" id="local-save" disabled>Save</button></div>
           <div class="setting"><div class="source" id="local-source"></div></div>
