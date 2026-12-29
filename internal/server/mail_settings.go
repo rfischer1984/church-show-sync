@@ -105,13 +105,17 @@ func mailPassword(cfg *Config, login mailLogin) (string, error) {
 	return saved.Password, nil
 }
 
-// mailPasswordPut saves the password in a file only the server's user can read.
 func mailPasswordPut(cfg *Config, p savedMailPassword) error {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	dest := filepath.Join(cfg.Data, mailPasswordFile)
+	return savePrivate(cfg, mailPasswordFile, b)
+}
+
+// savePrivate writes a file in the data folder that only the server's user can read.
+func savePrivate(cfg *Config, name string, b []byte) error {
+	dest := filepath.Join(cfg.Data, name)
 	tmp := dest + ".partial"
 	_ = os.Remove(tmp)
 	if err := writePrivate(tmp, b); err != nil {

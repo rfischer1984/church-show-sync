@@ -44,6 +44,25 @@ type SetupRequest struct {
 	Code string `json:"code"`
 }
 
+// Hello is what the server tells anyone on a Local Connection.
+type Hello struct {
+	ServerID string `json:"server_id"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+}
+
+// ServerInfo is how to find this server and know it's the right one (identity.go). ServerCode and
+// Key are null, and LocalAddresses empty, while Local Connections are off.
+type ServerInfo struct {
+	ServerID       string   `json:"server_id"`
+	Name           string   `json:"name"`
+	ServerCode     *string  `json:"server_code"`
+	Key            *string  `json:"key"`
+	LocalAddresses []string `json:"local_addresses"`
+	// null: the server doesn't know its Web Address.
+	WebAddress *string `json:"web_address"`
+}
+
 type Device struct {
 	ID       ID     `json:"id"`
 	App      Name   `json:"app"`

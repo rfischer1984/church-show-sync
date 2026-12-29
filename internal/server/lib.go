@@ -23,6 +23,11 @@ const VersionString = "0.25.1a"
 type Config struct {
 	Data string
 	Addr string
+	// Local is whether to accept Local Connections (local_connections.go), on LocalListen.
+	Local       bool
+	LocalListen string
+	// LocalAddress is the address and port computers should use for them. Empty: the server's own.
+	LocalAddress string
 	// Proxies (Caddy, a Cloudflare tunnel) whose X-Forwarded-For is believed. Empty: believe
 	// nobody.
 	TrustedProxies []Cidr
@@ -95,6 +100,19 @@ func ConfigFromEnv() (*Config, error) {
 	if s, ok := v("SYNC_ADDR"); ok {
 		c.Addr = s
 	}
+	c.LocalListen = fmt.Sprintf(":%d", LocalPort)
+	if s, ok := v("SYNC_LOCAL_LISTEN"); ok {
+		c.LocalListen = strings.TrimSpace(s)
+	}
+	if s, ok := v("SYNC_LOCAL_ADDRESS"); ok {
+		if c.LocalAddress, err = parseLocalAddress(s); err != nil {
+			return nil, err
+		}
+		c.Local = true
+	}
+	if s, ok := v("SYNC_LOCAL"); ok {
+		c.Local = isOn(s)
+	}
 	if s, ok := v("SYNC_BEHIND_CLOUDFLARE"); ok {
 		c.BehindCloudflare = s == "1" || s == "true" || s == "yes"
 	}
@@ -126,12 +144,16 @@ func ConfigFromEnv() (*Config, error) {
 	}
 	c.UpdateCheck, c.UpdateURL = true, updateURL
 	if s, ok := v("SYNC_UPDATE_CHECK"); ok {
-		c.UpdateCheck = slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(strings.TrimSpace(s)))
+		c.UpdateCheck = isOn(s)
 	}
 	if s, ok := v("SYNC_UPDATE_URL"); ok {
 		c.UpdateURL = strings.TrimSpace(s)
 	}
 	return c, nil
+}
+
+func isOn(s string) bool {
+	return slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(strings.TrimSpace(s)))
 }
 
 // DBPath is the database file.
@@ -276,6 +298,8 @@ type App struct {
 	Passwords *Passwords
 	Uploads   *UploadSlots
 	Signals   *Signals
+	// local is the listener for Local Connections (local_connections.go).
+	local localConnections
 	// setupCode is this start's Setup Code, or empty when there were accounts (setup.go).
 	setupCode string
 	// serviceWatch notices Service Mode ending (signals.go).

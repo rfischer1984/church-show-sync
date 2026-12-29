@@ -24,7 +24,7 @@ import (
 type HandlerFunc func(a *App, w http.ResponseWriter, r *http.Request) error
 
 // Mux collects routes with net/http ServeMux-style patterns ("GET /v1/blobs/{hash}").
-// Router() matches them the way axum's router does: the path first, a static segment winning
+// It matches them the way axum's router does: the path first, a static segment winning
 // over a {param} at the same place whatever the method (so `GET /v1/blobs/info` is 405, not a
 // lookup of a hash called "info"); then the method, with 405 and an empty body when it isn't
 // one the path has; and the JSON 404 fallback.
@@ -133,40 +133,48 @@ func requestSegments(r *http.Request) []string {
 	return segs
 }
 
-// Router is every route the server answers.
+// Router is every route the server answers, except on Local Connections (LocalRouter).
 func Router(a *App) http.Handler {
 	m := &Mux{}
+	registerApp(m, a)
+	registerSetup(m, a)
+	registerTeamsAdmin(m, a)
+	registerAdminPages(m, a)
+	return m
+}
+
+// registerApp is the routes that aren't only for the admin page.
+func registerApp(m *Mux, a *App) {
 	registerAPI(m, a)
 	registerTeams(m, a)
-	registerTeamsAdmin(m, a)
 	registerSharesAdmin(m, a)
 	registerTeamServices(m, a)
 	registerResumable(m, a)
 	registerTeamTemplates(m, a)
-	registerAdminPages(m, a)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		segs := requestSegments(r)
-		p := m.match(segs)
-		if p == nil {
-			writeError(w, &APIError{http.StatusNotFound, "There's nothing at that address."})
-			return
+}
+
+func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	segs := requestSegments(r)
+	p := m.match(segs)
+	if p == nil {
+		writeError(w, &APIError{http.StatusNotFound, "There's nothing at that address."})
+		return
+	}
+	h := p.handlers[r.Method]
+	if h == nil && r.Method == "HEAD" {
+		h = p.handlers["GET"]
+	}
+	if h == nil {
+		w.Header().Set("Allow", allowHeader(p.methods))
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	for i, name := range p.params {
+		if name != "" {
+			r.SetPathValue(name, segs[i])
 		}
-		h := p.handlers[r.Method]
-		if h == nil && r.Method == "HEAD" {
-			h = p.handlers["GET"]
-		}
-		if h == nil {
-			w.Header().Set("Allow", allowHeader(p.methods))
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		for i, name := range p.params {
-			if name != "" {
-				r.SetPathValue(name, segs[i])
-			}
-		}
-		h.ServeHTTP(w, r)
-	})
+	}
+	h.ServeHTTP(w, r)
 }
 
 // ------------------------------------------------------------------ errors and extractors
@@ -293,7 +301,8 @@ func session(a *App, r *http.Request) (*Session, error) {
 	return authenticated(a, r, requestSeen(a, r))
 }
 
-// listeningSession is session for a request that only waits for a signal. It isn't recorded as
+// listeningSession is session for a request that only waits for a signal, or asks about the
+// server. It isn't recorded as
 // a check-in: Ready and Up to date on the admin page mean a computer fetched since a change,
 // not that it was told about one.
 func listeningSession(a *App, r *http.Request) (*Session, error) {

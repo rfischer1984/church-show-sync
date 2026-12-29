@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -377,6 +378,12 @@ func serve(config *server.Config) error {
 		return err
 	}
 	srv := &http.Server{Handler: server.Router(a), ErrorLog: nil}
+	if config.Local {
+		if err := a.StartLocal(); err != nil {
+			// Computers can still use the Web Address.
+			slog.Error("Local Connections are off: " + err.Error())
+		}
+	}
 	// Ctrl-C, or `docker stop` (SIGTERM).
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -390,6 +397,9 @@ func serve(config *server.Config) error {
 	}
 	close(stop)
 	a.Signals.Stop()
+	var stopping sync.WaitGroup
+	stopping.Go(a.StopLocal)
 	_ = srv.Shutdown(context.Background())
+	stopping.Wait()
 	return a.DB.Close()
 }

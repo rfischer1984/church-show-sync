@@ -15,7 +15,13 @@ import (
 
 // setupCodeChars leaves out characters that look like another one: 0 and O, 1, I and L, 2 and Z,
 // 5 and S, 8 and B, U and V. Twelve of them can be picked in more than 10^16 ways.
+// The Server Code (identity.go) uses them too, so they can't change.
 const setupCodeChars = "ACDEFGHJKMNPQRTWXY34679"
+
+func registerSetup(m *Mux, a *App) {
+	m.Route(a, "GET /v1/setup", setupNeeded)
+	m.Route(a, "POST /v1/setup", setUp)
+}
 
 // OfferSetup makes a Setup Code and writes it to the log when the server has no accounts. Only
 // `serve` calls it, once, before the first request. The code is kept nowhere else.
@@ -23,11 +29,13 @@ func OfferSetup(a *App) error {
 	if any, err := anyAccount(a); err != nil || any {
 		return err
 	}
-	s := randomText(setupCodeChars, 12)
-	a.setupCode = s[0:4] + "-" + s[4:8] + "-" + s[8:12]
+	a.setupCode = dashed(randomText(setupCodeChars, 12))
 	slog.Info(fmt.Sprintf("This server has no accounts yet. To make the first admin, open /admin on your server's address and type this Setup Code: %s", a.setupCode))
 	return nil
 }
+
+// dashed is a code of 12 characters as people read it.
+func dashed(s string) string { return s[0:4] + "-" + s[4:8] + "-" + s[8:12] }
 
 // setupOpen is whether the first admin can still be made. It looks each time, because `user add`
 // can make an account beside the running server.

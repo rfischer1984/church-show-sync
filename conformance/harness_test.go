@@ -60,6 +60,24 @@ type T struct {
 	extra []string
 	cmd   *exec.Cmd
 	log   *logText
+	// base and client are for a T that talks to the server another way (overLocal). Unset, it's
+	// addr over HTTP.
+	base   string
+	client *http.Client
+}
+
+func (s *T) url(uri string) string {
+	if s.base != "" {
+		return s.base + uri
+	}
+	return "http://" + s.addr + uri
+}
+
+func (s *T) httpClient() *http.Client {
+	if s.client != nil {
+		return s.client
+	}
+	return client
 }
 
 // logText is what a server has logged so far. It can be read while the server runs.
@@ -123,6 +141,9 @@ func (s *T) env() []string {
 		// No test may reach GitHub: the check is off, and its address answers nothing.
 		"SYNC_UPDATE_CHECK=0",
 		"SYNC_UPDATE_URL=http://127.0.0.1:1/",
+		"SYNC_LOCAL=",
+		"SYNC_LOCAL_ADDRESS=",
+		"SYNC_LOCAL_LISTEN=",
 	)
 	return append(env, s.extra...)
 }
@@ -228,7 +249,7 @@ var client = &http.Client{Timeout: 60 * time.Second}
 
 func (s *T) do(method, uri, token string, body io.Reader, headers ...string) Res {
 	s.t.Helper()
-	req, err := http.NewRequest(method, "http://"+s.addr+uri, body)
+	req, err := http.NewRequest(method, s.url(uri), body)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -239,7 +260,7 @@ func (s *T) do(method, uri, token string, body io.Reader, headers ...string) Res
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
-	r := send(req)
+	r := sendWith(s.httpClient(), req)
 	if r.Code == 0 {
 		s.t.Fatal(string(r.Bytes))
 	}
@@ -248,8 +269,10 @@ func (s *T) do(method, uri, token string, body io.Reader, headers ...string) Res
 
 // send sends a request and reads the answer. A request that failed has code 0 and the reason
 // in Bytes.
-func send(req *http.Request) Res {
-	res, err := client.Do(req)
+func send(req *http.Request) Res { return sendWith(client, req) }
+
+func sendWith(c *http.Client, req *http.Request) Res {
+	res, err := c.Do(req)
 	if err != nil {
 		return Res{Bytes: []byte(err.Error())}
 	}
@@ -319,12 +342,12 @@ func (s *T) changes(token, space string, since int64) Res {
 func (s *T) upload(token string, b []byte) (int, string) {
 	s.t.Helper()
 	h := hexSha(b)
-	req, _ := http.NewRequest("PUT", "http://"+s.addr+"/v1/blobs/"+h, bytes.NewReader(b))
+	req, _ := http.NewRequest("PUT", s.url("/v1/blobs/"+h), bytes.NewReader(b))
 	req.Header.Set("authorization", "Bearer "+token)
 	// A server may turn a file down before reading it (413, 507): waiting for its go-ahead
 	// lets the client read that answer instead of failing to send the rest.
 	req.Header.Set("expect", "100-continue")
-	res, err := client.Do(req)
+	res, err := s.httpClient().Do(req)
 	if err != nil {
 		s.t.Fatal(err)
 	}
