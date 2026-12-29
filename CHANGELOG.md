@@ -10,6 +10,9 @@ New:
 - The Server Code on the admin page shows that a computer is talking to the right server.
 - You can run a server without a web address, for computers on one network.
 
+Improved:
+- A sign-in request that never finishes is ended after 30 seconds.
+
 ## 0.25.1a
 
 Servers on 0.25.0a can't tell you about this version. Update them once by hand, as the README says.

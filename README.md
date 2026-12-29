@@ -94,18 +94,30 @@ A computer that's already signed in learns the local address by itself. It uses 
 
 1. Find the local IP address of the computer that runs the server, such as `192.168.1.20`. Set your router to keep it the same.
 
-2. In `compose.yaml`, add the address under the `environment` of `sync`, and publish the port:
+2. In `compose.yaml`, add the marked lines to `sync`, with your own address. The rest of `sync` stays as it is:
 
    ```yaml
+     sync:
+       image: ghcr.io/rfischer1984/church-show-sync:${SYNC_VERSION:-latest}
+       restart: unless-stopped
        environment:
-         SYNC_LOCAL_ADDRESS: 192.168.1.20
-       ports:
+         SYNC_TRUSTED_PROXIES: 172.29.83.0/24,fd5c:7a1e:83::/64
+         SYNC_LOCAL_ADDRESS: 192.168.1.20   # add this line
+       ports:                               # add this line and the next
          - "47811:47811"
+       volumes:
+         - sync_data:/data
+       networks: [web]
    ```
 
-3. Run `docker compose up -d`.
+3. Update to 0.26.0a or newer and start it. An older server ignores the new setting.
 
-4. On the admin page, open Settings. Local Connections shows the Server Code and the address. Give the server a name, check the Web Address and choose **Save**.
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. On the admin page, open Settings. Local Connections shows the Server Code and the address. Give the server a name, check that the Web Address is right and choose **Save**. Without a saved Web Address, computers that use it can't find the local one.
 
 Don't forward port 47811 on your router. The server turns away visitors from outside your network, but Docker can hide where a visitor comes from.
 
@@ -124,7 +136,7 @@ A server without a web address needs no Caddy and no open ports to the internet.
 
 1. Follow steps 1 and 2 under [Set it up with Docker](#set-it-up-with-docker).
 
-2. In `compose.yaml`, remove the `caddy` service. Turn on Local Connections as above, and also publish the admin page to the server's own computer:
+2. In `compose.yaml`, remove the whole `caddy` service. Turn on Local Connections as in the steps above, and add one more line under `ports`, for the admin page:
 
    ```yaml
        ports:
@@ -134,9 +146,9 @@ A server without a web address needs no Caddy and no open ports to the internet.
 
 3. Run `docker compose up -d`.
 
-4. On that computer, open `http://localhost:8099/admin` and make your admin account with the Setup Code from the log.
+4. In a browser on that computer, open `http://localhost:8099/admin` and make your admin account with the Setup Code from the log.
 
-The admin page then opens only on that computer. An admin can add accounts and reset passwords in Church Show on any computer.
+The admin page then opens only on that computer. If it has no screen, make the first admin with the command under [Set it up with Docker](#set-it-up-with-docker), and find the Server Code in the log. An admin can add accounts and reset passwords in Church Show on any computer.
 
 ## Back up and restore
 
