@@ -64,7 +64,7 @@ func (a *App) SendEmail(to, subject, text string) error {
 	if err != nil {
 		return err
 	}
-	return m.deliver(password, to, message)
+	return m.deliver(password, to, message, mailTotalTime)
 }
 
 // mailProblem is an answer about the mail server, fit to show an admin.
@@ -72,10 +72,10 @@ func mailProblem(format string, args ...any) error {
 	return apiErr(http.StatusUnprocessableEntity, fmt.Sprintf(format, args...))
 }
 
-// deliver hands a finished message to the mail server.
-func (m *mailSettings) deliver(password, to string, message []byte) error {
-	deadline := time.Now().Add(mailTotalTime)
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(m.Host, strconv.FormatInt(m.Port, 10)), mailConnectTime)
+// deliver hands a finished message to the mail server, taking at most limit.
+func (m *mailSettings) deliver(password, to string, message []byte, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(m.Host, strconv.FormatInt(m.Port, 10)), min(mailConnectTime, limit))
 	if err != nil {
 		return mailProblem("Couldn't connect to %s on port %d. Check the mail server and port.", m.Host, m.Port)
 	}
@@ -114,10 +114,18 @@ func (m *mailSettings) deliver(password, to string, message []byte) error {
 		}
 	}
 	if m.User != "" {
-		if _, ways := c.Extension("AUTH"); !slices.Contains(strings.Fields(strings.ToUpper(ways)), "PLAIN") {
+		_, offered := c.Extension("AUTH")
+		ways := strings.Fields(strings.ToUpper(offered))
+		var auth smtp.Auth
+		switch {
+		case slices.Contains(ways, "PLAIN"):
+			auth = smtp.PlainAuth("", m.User, password, m.Host)
+		case slices.Contains(ways, "LOGIN"):
+			auth = &loginAuth{user: m.User, password: password, host: m.Host}
+		default:
 			return mailProblem("%s doesn't accept sign-in with a user name and password on this port.", m.Host)
 		}
-		if err := c.Auth(smtp.PlainAuth("", m.User, password, m.Host)); err != nil {
+		if err := c.Auth(auth); err != nil {
 			// Its words are left out: a mail server may repeat what it was sent.
 			var reply *textproto.Error
 			if errors.As(err, &reply) {
@@ -145,6 +153,39 @@ func (m *mailSettings) deliver(password, to string, message []byte) error {
 	// The mail server has the email now, so how the goodbye goes doesn't matter.
 	_ = c.Quit()
 	return nil
+}
+
+// loginAuth signs in with LOGIN, which Go's library doesn't have, for mail servers that don't
+// offer PLAIN, such as Microsoft 365. The mail server asks for the user name, then the
+// password. Like smtp.PlainAuth, it gives them only to the expected host, and only over an
+// encrypted connection or to this computer.
+type loginAuth struct {
+	user, password, host string
+	asked                int
+}
+
+func (l *loginAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	if !server.TLS && !onThisComputer(server.Name) {
+		return "", nil, errors.New("unencrypted connection")
+	}
+	if server.Name != l.host {
+		return "", nil, errors.New("wrong host name")
+	}
+	return "LOGIN", nil, nil
+}
+
+func (l *loginAuth) Next(_ []byte, more bool) ([]byte, error) {
+	if !more {
+		return nil, nil
+	}
+	l.asked++
+	switch l.asked {
+	case 1:
+		return []byte(l.user), nil
+	case 2:
+		return []byte(l.password), nil
+	}
+	return nil, errors.New("the mail server asked for more than a user name and password")
 }
 
 // problem puts a failed conversation with the mail server in words.

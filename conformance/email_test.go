@@ -130,10 +130,24 @@ func (b *mailbox) talk(conn net.Conn) {
 			conn, secure = tls.Server(conn, b.tls), true
 			r = bufio.NewReader(conn)
 		case "AUTH":
-			_, coded, _ := strings.Cut(rest, " ")
-			given, _ := base64.StdEncoding.DecodeString(coded)
-			if string(given) != "\x00"+mailUser+"\x00"+mailPassword {
-				say("535 bad sign-in " + string(given[1:]))
+			way, coded, _ := strings.Cut(rest, " ")
+			if !slices.Contains(strings.Fields(b.auth), way) {
+				say("504 not that way")
+				continue
+			}
+			given := unbase64(coded)
+			if way == "LOGIN" {
+				for _, ask := range []string{"Username:", "Password:"} {
+					say("334 " + base64.StdEncoding.EncodeToString([]byte(ask)))
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					given += "\x00" + unbase64(strings.TrimSpace(line))
+				}
+			}
+			if given != "\x00"+mailUser+"\x00"+mailPassword {
+				say("535 bad sign-in " + strings.ReplaceAll(given, "\x00", " "))
 				continue
 			}
 			say("235 ok")
@@ -172,6 +186,11 @@ func (b *mailbox) talk(conn net.Conn) {
 			say("502 what")
 		}
 	}
+}
+
+func unbase64(s string) string {
+	b, _ := base64.StdEncoding.DecodeString(s)
+	return string(b)
 }
 
 func address(s string) string {
@@ -313,6 +332,20 @@ func TestMailServerWithoutSignIn(t *testing.T) {
 	eq(t, get(v, "password_saved"), false)
 	expect(t, s.testEmail(), 200, "test email")
 	eq(t, box.signIns(), 0)
+}
+
+// Microsoft 365 offers LOGIN and not PLAIN.
+func TestMailServerWithOnlyLogin(t *testing.T) {
+	s := setNew(t)
+	box := newMailbox(t, func(b *mailbox) { b.auth = "LOGIN XOAUTH2" })
+	s.saveEmail(box.settings(nil))
+	expect(t, s.testEmail(), 200, "test email")
+	eq(t, len(box.got()), 1)
+
+	s.saveEmail(box.settings(M{"password": mailPassword + "x"}))
+	r := s.testEmail()
+	errorIs(t, r, 422, "127.0.0.1 didn't accept the user name or password. Some mail services need an app password made just for this.")
+	eq(t, len(box.got()), 1)
 }
 
 func TestMailPasswordIsTypedAgainForAnotherServer(t *testing.T) {
