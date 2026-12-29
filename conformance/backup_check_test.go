@@ -241,10 +241,11 @@ func TestSyncingAndBackupsGoOnDuringTheCheck(t *testing.T) {
 	}
 	running()
 
-	// Stopping doesn't wait for it, and it starts again.
+	// Stopping doesn't wait for it, and it starts again. Go's HTTP server can wait 5 seconds for a
+	// connection that was opened and never used, which this test's own client sometimes leaves.
 	began = time.Now()
 	s.stop()
-	if took := time.Since(began); took > 5*time.Second {
+	if took := time.Since(began); took > 10*time.Second {
 		t.Fatalf("stopping waited %s for the check", took)
 	}
 	s.start()
