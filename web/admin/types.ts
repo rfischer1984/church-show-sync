@@ -277,6 +277,19 @@ export interface BackupFile {
   created: number;
   /** Made with Back Up Now (kept apart from the nightly backups). */
   manual: boolean;
+  /** Not checked: made by an older version, or a file it needs isn't repaired yet. */
+  check: 'good' | 'damaged' | 'not_checked';
+}
+
+/** An uploaded file with no good copy in the server's live data. */
+export interface TroubledFile {
+  hash: string;
+  size: number;
+  /** Empty when the server doesn't know a name or it's private. */
+  name: string;
+  where: string;
+  /** The live copy is there but damaged, rather than gone. */
+  damaged: boolean;
 }
 
 /** How backups to one place are going. */
@@ -285,6 +298,12 @@ export interface BackupStatus {
   last_good: number | null;
   /** Set while the newest try failed. */
   failure: { since: number; tries: number; reason: string } | null;
+  /** When every backed-up file was last reread. */
+  last_check: number | null;
+  /** No good copy anywhere. */
+  lost: TroubledFile[];
+  /** A good copy only in the backup folder. */
+  backup_only: TroubledFile[];
 }
 
 export interface BackupsInfo {
@@ -292,6 +311,8 @@ export interface BackupsInfo {
   /** Newest first. */
   files: BackupFile[];
   running: boolean;
+  /** The weekly check is rereading the files now. */
+  checking: boolean;
   /** By place; main is the backup folder. */
   status: { main: BackupStatus };
 }

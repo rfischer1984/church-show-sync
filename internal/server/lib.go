@@ -269,6 +269,11 @@ type App struct {
 	settings settingsCache
 	// backingUp is true while a backup runs (runBackup), nightly or Back Up Now.
 	backingUp atomic.Bool
+	// backupFolders is held by whatever writes to a backup folder: a whole backup, or one step
+	// of the weekly check (backup_check.go).
+	backupFolders sync.Mutex
+	// checking is true while the weekly check rereads the backed-up files.
+	checking atomic.Bool
 	// backupStatus is whether backups are working (backup_status.go).
 	backupStatus backupStatuses
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).

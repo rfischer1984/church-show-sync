@@ -23,12 +23,13 @@ import (
 )
 
 // BackupFile is one backup database in the backup folder. Created is its file time; Manual
-// marks Back Up Now's.
+// marks Back Up Now's. Check is "good", "damaged" or "not_checked" (backup_check.go).
 type BackupFile struct {
 	Name    string `json:"name"`
 	Size    int64  `json:"size"`
 	Created int64  `json:"created"`
 	Manual  bool   `json:"manual"`
+	Check   string `json:"check"`
 	mtime   int64  // nanoseconds, so backups made in the same second still sort newest first
 }
 
@@ -38,6 +39,8 @@ type BackupsInfo struct {
 	Folder  string       `json:"folder"`
 	Files   []BackupFile `json:"files"`
 	Running bool         `json:"running"`
+	// Checking is true while the weekly check rereads the files.
+	Checking bool `json:"checking"`
 	// Status is how backups are going, by place.
 	Status map[backupPlace]BackupStatus `json:"status"`
 }
@@ -77,7 +80,11 @@ func backupsInfo(a *App) BackupsInfo {
 	for _, place := range backupPlaces {
 		status[place] = a.BackupStatus(place)
 	}
-	return BackupsInfo{Folder: a.Config.BackupDir, Files: backupFiles(a.Config.BackupDir), Running: a.backingUp.Load(), Status: status}
+	files := backupFiles(a.Config.BackupDir)
+	for i := range files {
+		files[i].Check = status[mainBackups].backupCheck(files[i].Name)
+	}
+	return BackupsInfo{Folder: a.Config.BackupDir, Files: files, Running: a.backingUp.Load(), Checking: a.checking.Load(), Status: status}
 }
 
 func adminBackups(a *App, w http.ResponseWriter, r *http.Request) error {
@@ -103,7 +110,7 @@ func adminBackupNow(a *App, w http.ResponseWriter, r *http.Request) error {
 		slog.Error("backup failed: " + err.Error())
 		return apiErr(http.StatusInternalServerError, "The backup failed: "+err.Error())
 	}
-	made := BackupFile{Name: filepath.Base(path), Manual: true}
+	made := BackupFile{Name: filepath.Base(path), Manual: true, Check: backupGood}
 	if info, err := os.Stat(path); err == nil {
 		made.Size, made.Created = info.Size(), info.ModTime().Unix()
 	}

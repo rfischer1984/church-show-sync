@@ -70,6 +70,11 @@
         <p id="backup-flag-reason"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="files-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
+        <div id="files-flag-text"></div>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -415,11 +420,15 @@
       </article>
       <article class="card" aria-labelledby="backups-title">
         <h2 id="backups-title" tabindex="-1">Backups</h2>
-        <p class="muted">The server backs up its database and files every night and keeps the newest few.</p>
+        <p class="muted">The server backs up its database and files every night and keeps the newest few. Once a week it rereads every backed-up file and replaces damaged ones.</p>
         <div class="warning" id="backup-warning" role="status" hidden>
           <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
           <p id="backup-warning-since"></p>
           <p id="backup-warning-reason"></p>
+        </div>
+        <div class="warning" id="files-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Some files need attention</b></p>
+          <div id="files-warning-text"></div>
         </div>
         <dl class="facts" id="backup-facts"></dl>
         <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
@@ -435,6 +444,7 @@
           <div><button type="button" id="backup-now"><svg data-icon="archive"></svg><span id="backup-now-label">Back Up Now</span></button></div>
           <div id="backup-list"></div>
         </fieldset>
+        <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
       </article>

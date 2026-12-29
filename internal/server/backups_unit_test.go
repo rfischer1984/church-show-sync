@@ -4,6 +4,8 @@ package server
 // reach by waiting a day.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,5 +279,68 @@ func TestAddingAUserWaitsForAnotherProcessToSave(t *testing.T) {
 	}
 	if err := <-saved; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBackupFilesAreRereadEveryWeek(t *testing.T) {
+	a := testApp(t)
+	const text = "a picture"
+	sum := sha256.Sum256([]byte(text))
+	hash := BlobHash(hex.EncodeToString(sum[:]))
+	if _, err := a.Blobs.Put(hash, strings.NewReader(text), mib); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB.Run(func(c *Conn) error {
+		_, err := c.Exec("INSERT INTO blobs(hash, size, created) VALUES(?1, ?2, ?3)", hash, len(text), now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	nightlyOnce(a)
+	weeklyOnce(a, stop)
+	first := a.BackupStatus(mainBackups).LastCheck
+	if first == nil {
+		t.Fatal("the first check runs with the first nightly one")
+	}
+
+	kept := filepath.Join(a.Config.BackupDir, "blobs", string(hash[:2]), string(hash))
+	if err := os.WriteFile(kept, []byte("a pictuRe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reads := func() string {
+		t.Helper()
+		b, err := os.ReadFile(kept)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	age := func(days int64) {
+		t.Helper()
+		if err := a.DB.Run(func(c *Conn) error {
+			s, err := backupStatusLoad(c, mainBackups)
+			if err != nil {
+				return err
+			}
+			at := now() - days*day
+			s.LastCheck = &at
+			return backupStatusSave(c, now(), mainBackups, s, "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age(6)
+	weeklyOnce(a, stop)
+	if reads() == text {
+		t.Fatal("six days later no check is due")
+	}
+	age(7)
+	weeklyOnce(a, stop)
+	if reads() != text {
+		t.Fatal("a week later the check replaces the damaged file")
+	}
+	if s := a.BackupStatus(mainBackups); s.LastCheck == nil || *s.LastCheck < *first || s.Failure != nil {
+		t.Fatalf("after the check: %+v", s)
 	}
 }

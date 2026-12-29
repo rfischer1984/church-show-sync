@@ -6,9 +6,9 @@ import { $, actionButton, fact, h, messenger, sayOk, table, type Say } from './d
 import { adminAction, api, downloadFile, errorText, load, me, newest } from './api.js';
 import { openDialog } from './dialog.js';
 import { resetEmail, showEmail } from './email.js';
-import { bytes, when } from './format.js';
-import { failingWords, failureReason, lastGood } from './backup-status.js';
-import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage } from './types.js';
+import { bytes, count, when } from './format.js';
+import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
+import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage, TroubledFile } from './types.js';
 
 const passwordMsg = $('password-msg');
 const passwordSay = messenger(passwordMsg);
@@ -136,11 +136,19 @@ function showBackups(info: BackupsInfo): void {
   $('backup-facts').replaceChildren(
     fact('Status', status.failure ? h('span', { className: 'red', text: 'Failing' }) : working),
     fact('Last good backup', lastGood(status, info.files.length > 0)),
+    fact('Last weekly check', info.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'),
     fact('Backup folder', info.folder),
   );
   $('backup-warning').hidden = !status.failure;
   $('backup-warning-since').textContent = failingWords(status);
   $('backup-warning-reason').textContent = failureReason(status);
+  const troubles = fileTroubles(info);
+  $('files-warning').hidden = !troubles.length;
+  $('files-warning-text').replaceChildren(...troubles.map(text => h('p', { text })));
+  $('troubled-files').replaceChildren(
+    ...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost),
+    ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts the missing ones back. It also puts every library back to how it was when that backup was made.', status.backup_only),
+  );
   $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
   $('backup-list').replaceChildren(info.files.length
     ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -150,10 +158,30 @@ function showBackups(info: BackupsInfo): void {
     : h('p', { className: 'empty', text: 'No backups yet. The first one is made when the server starts, or press Back Up Now.' }));
 }
 
-/** A backup's name, with a Manual marker on Back Up Now's (they're kept apart from the nightly ones). */
+/** At most this many files are listed; a dead disk can lose thousands. */
+const FILES_SHOWN = 100;
+
+/** A heading, what to do and the files, or nothing when there are none. */
+function troubledFiles(title: string, help: string, files: TroubledFile[]): Node[] {
+  if (!files.length) return [];
+  const more = files.length - FILES_SHOWN;
+  return [
+    h('h3', { text: title }),
+    h('p', { className: 'muted', text: help }),
+    table(['File', 'Used in', 'Size', 'On the server'], files.slice(0, FILES_SHOWN).map(file => [
+      h('span', { className: 'backup-name' }, file.name || 'No name to show', h('div', { className: 'who', text: file.hash })),
+      file.where || 'Not known', bytes(file.size), file.damaged ? 'Damaged' : 'Missing',
+    ])),
+    more > 0 && h('p', { className: 'muted', text: 'And ' + count(more, 'more file', 'more files') + '.' }),
+  ].filter(node => node !== false);
+}
+
+/** A backup's name, with markers: Manual on Back Up Now's (they're kept apart from the nightly ones), and how its check went unless it's good. */
 function backupName(file: BackupFile): Node {
   const name = h('span', { className: 'backup-name' }, file.name);
   if (file.manual) name.append(' ', h('span', { className: 'pill plain', text: 'Manual' }));
+  if (file.check === 'damaged') name.append(' ', h('span', { className: 'pill red', text: 'Damaged' }));
+  if (file.check === 'not_checked') name.append(' ', h('span', { className: 'pill plain', text: 'Not Checked' }));
   return name;
 }
 
@@ -208,6 +236,8 @@ export function resetSettings(): void {
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();
   $('backup-warning').hidden = true;
+  $('files-warning').hidden = true;
+  $('troubled-files').replaceChildren();
 }
 
 /** Saves the card's changed settings. */

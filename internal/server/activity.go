@@ -275,6 +275,16 @@ var libraryKinds = []kindWords{
 	{"bible", "Bible", "Bibles"},
 }
 
+// kindWord is one item's kind to start a sentence with: "Song", "Media folder".
+func kindWord(kind string) string {
+	for _, k := range libraryKinds {
+		if k.kind == kind {
+			return strings.ToUpper(k.one[:1]) + k.one[1:]
+		}
+	}
+	return "Item"
+}
+
 // kindCounts is "3 songs, 2 presentations" from "song:3,presentation:2".
 func kindCounts(kinds string) string {
 	counts := map[string]int64{}

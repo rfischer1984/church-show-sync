@@ -132,28 +132,3 @@ func TestBackupCopiesAWrongSizeFileAgain(t *testing.T) {
 		t.Fatalf("the backup's file: %q, %v", b, err)
 	}
 }
-
-// A backup that would lack a file, or hold a cut-off one, isn't listed.
-func TestBackupFailsWhenTheLiveFileIsNoGood(t *testing.T) {
-	s := setNew(t)
-	before := s.firstBackup()
-	_, hash := s.upload(s.pat, []byte("a picture"))
-	live := filepath.Join(s.dir, "data", "blobs", hash[:2], hash)
-	for _, c := range []struct {
-		spoil func() error
-		words string
-	}{
-		{func() error { return os.WriteFile(live, []byte("a pic"), 0o644) }, "wrong size"},
-		{func() error { return os.Remove(live) }, "missing"},
-	} {
-		if err := c.spoil(); err != nil {
-			t.Fatal(err)
-		}
-		r := s.call("POST", backupsURL, s.adminPage, nil)
-		expect(t, r, 500, c.words)
-		if msg := get(r.V, "error").(string); !strings.Contains(msg, c.words) || !strings.Contains(msg, hash) {
-			t.Fatalf("want %q and the file's name: %q", c.words, msg)
-		}
-		eq(t, get(s.backups(), "files"), get(before, "files"))
-	}
-}

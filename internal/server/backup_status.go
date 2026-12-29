@@ -1,14 +1,17 @@
 package server
 
 // Whether backups are working, for the admin page: when the last good one was made and, while
-// they fail, why, since when and how many tries in a row.
+// they fail, why, since when and how many tries in a row. Also what the weekly check
+// (backup_check.go) found, and the uploaded files that have no good copy left.
 //
 // Each place backups go has its own status, saved in the database. The newest is also held in
 // memory, so a full disk that stops it from being saved can't hide the failure. The saved one
 // is read each time when it can be, because `suite-sync backup` is its own process.
 
 import (
+	"cmp"
 	"log/slog"
+	"slices"
 	"sync"
 )
 
@@ -26,6 +29,51 @@ var backupPlaces = []backupPlace{mainBackups}
 type BackupStatus struct {
 	LastGood *int64         `json:"last_good"`
 	Failure  *BackupFailure `json:"failure"`
+	// LastCheck is when every backed-up file was last reread (the weekly check).
+	LastCheck *int64 `json:"last_check"`
+	// Lost are the Lost Files, and BackupOnly the files gone or damaged in the live data that
+	// the backup folder has a good copy of. Both stay until a backup or check finds them good.
+	Lost       []TroubledFile `json:"lost"`
+	BackupOnly []TroubledFile `json:"backup_only"`
+	// Damaged are other files the weekly check found damaged in the backup folder and that
+	// aren't replaced yet.
+	Damaged []BlobHash `json:"damaged"`
+	// Checked is how each backup came out of its newest check, by file name. One it doesn't
+	// have is Not Checked.
+	Checked map[string]string `json:"checked"`
+}
+
+// TroubledFile is an uploaded file with no good copy in the live data. Damaged: it's there but
+// damaged, not gone. Name (when it may be shown) and Where are what an admin knows it by.
+type TroubledFile struct {
+	Hash    BlobHash `json:"hash"`
+	Size    int64    `json:"size"`
+	Name    string   `json:"name"`
+	Where   string   `json:"where"`
+	Damaged bool     `json:"damaged"`
+}
+
+// doubtful is every file known to be damaged somewhere, which its size may not show.
+func (s BackupStatus) doubtful() hashSet {
+	out := newHashSet(s.Damaged...)
+	for _, list := range [][]TroubledFile{s.Lost, s.BackupOnly} {
+		for _, f := range list {
+			out[f.Hash] = true
+		}
+	}
+	return out
+}
+
+// backupCheck is how the backup named file came out of its newest check.
+func (s BackupStatus) backupCheck(file string) string {
+	return cmp.Or(s.Checked[file], backupNotChecked)
+}
+
+// reviewed puts in what was found out about the files. doubtful are the files known to be
+// damaged before it; those it didn't look at stay so.
+func (s *BackupStatus) reviewed(r fileReview, doubtful hashSet) {
+	s.Lost, s.BackupOnly = r.lost, r.backupOnly
+	s.Damaged = slices.DeleteFunc(doubtful.sorted(), func(h BlobHash) bool { return r.looked[h] })
 }
 
 // BackupFailure is a run of failed tries: when it began, how many so far, and why the newest
@@ -79,14 +127,46 @@ func (s *backupStatuses) set(db *DB, place backupPlace, next BackupStatus, file 
 func (a *App) BackupStatus(place backupPlace) BackupStatus {
 	a.backupStatus.mu.Lock()
 	defer a.backupStatus.mu.Unlock()
-	return a.backupStatus.current(a.DB, place)
+	s := a.backupStatus.current(a.DB, place)
+	// The admin page gets empty lists, never null.
+	s.Lost = append([]TroubledFile{}, s.Lost...)
+	s.BackupOnly = append([]TroubledFile{}, s.BackupOnly...)
+	s.Damaged = append([]BlobHash{}, s.Damaged...)
+	return s
 }
 
-// backupWorked notes a complete backup, named file, made at time made.
-func (a *App) backupWorked(place backupPlace, file string, made int64) {
+// backupWorked notes a complete backup, named file, made at time made, and what it found out
+// about the files.
+func (a *App) backupWorked(place backupPlace, file string, made int64, review fileReview) {
 	a.backupStatus.mu.Lock()
 	defer a.backupStatus.mu.Unlock()
-	a.backupStatus.set(a.DB, place, BackupStatus{LastGood: &made}, file)
+	next := a.backupStatus.current(a.DB, place)
+	next.LastGood, next.Failure = &made, nil
+	next.reviewed(review, next.doubtful())
+	checked := map[string]string{file: backupGood}
+	for name, check := range next.Checked {
+		if name != file {
+			checked[name] = check
+		}
+	}
+	next.Checked = checked
+	a.backupStatus.set(a.DB, place, next, file)
+}
+
+// backupsChecked notes a finished weekly check: how each backup came out, the files found
+// damaged and, when it could look at them all, how the newest backup's files are.
+func (a *App) backupsChecked(place backupPlace, checked map[string]string, damaged hashSet, review *fileReview) {
+	a.backupStatus.mu.Lock()
+	defer a.backupStatus.mu.Unlock()
+	next := a.backupStatus.current(a.DB, place)
+	at := now()
+	next.LastCheck, next.Checked = &at, checked
+	if review != nil {
+		next.reviewed(*review, damaged)
+	} else {
+		next.Damaged = damaged.sorted()
+	}
+	a.backupStatus.set(a.DB, place, next, "")
 }
 
 // backupFailed notes a Failed Backup and why it failed.

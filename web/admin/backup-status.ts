@@ -1,7 +1,7 @@
 // Whether backups are working, in words: the Dashboard's warning and the Backups card use it.
 
 import { count, when } from './format.js';
-import type { BackupStatus } from './types.js';
+import type { BackupsInfo, BackupStatus } from './types.js';
 
 /** When the last good backup was made, in words. */
 export function lastGood(status: BackupStatus, hasFiles: boolean): string {
@@ -19,4 +19,15 @@ export function failingWords(status: BackupStatus): string {
 /** Why the newest try failed, as a sentence. */
 export function failureReason(status: BackupStatus): string {
   return status.failure ? 'Reason: ' + status.failure.reason : '';
+}
+
+/** What the checks found wrong with the files and backups, one sentence or two for each. */
+export function fileTroubles(info: BackupsInfo): string[] {
+  const { lost, backup_only: backupOnly } = info.status.main;
+  const damaged = info.files.filter(file => file.check === 'damaged').length;
+  const out: string[] = [];
+  if (lost.length) out.push(count(lost.length, 'uploaded file is', 'uploaded files are') + ' lost: gone or damaged on the server, with no good copy in the backup folder.');
+  if (backupOnly.length) out.push(count(backupOnly.length, 'uploaded file is', 'uploaded files are') + ' gone or damaged on the server, but the backup folder has a good copy.');
+  if (damaged) out.push(count(damaged, 'backup is', 'backups are') + ' damaged. Restore from a different one.');
+  return out;
 }

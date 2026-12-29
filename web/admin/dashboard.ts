@@ -1,10 +1,10 @@
 // The Dashboard: the server's status and counts from its own data.
 
-import { $, messenger } from './dom.js';
+import { $, h, messenger } from './dom.js';
 import { api, load, type Current } from './api.js';
 import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
-import { failingWords, failureReason, lastGood } from './backup-status.js';
+import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
 import type { Account, AdminDevices, BackupsInfo, Health, Teams } from './types.js';
 
 const dashSay = messenger($('dash-msg'));
@@ -51,7 +51,7 @@ async function loadCounts(current: Current): Promise<void> {
   stat('teams', String(teams.teams.length), '');
 }
 
-/** Shows the warning only while backups are failing. */
+/** Shows the warnings only while backups are failing, or files are lost or damaged. */
 async function loadBackupWarning(current: Current): Promise<void> {
   const info = await api<BackupsInfo>('GET', '/v1/admin/backups');
   if (!current()) return;
@@ -59,6 +59,9 @@ async function loadBackupWarning(current: Current): Promise<void> {
   $('backup-flag').hidden = !status.failure;
   $('backup-flag-text').textContent = failingWords(status) + ' Last good backup: ' + lastGood(status, info.files.length > 0) + '.';
   $('backup-flag-reason').textContent = failureReason(status);
+  const troubles = fileTroubles(info);
+  $('files-flag').hidden = !troubles.length;
+  $('files-flag-text').replaceChildren(...troubles.map(text => h('p', { text })));
 }
 
 onReleases(list => {
@@ -76,5 +79,6 @@ export function showDashboard(): void {
 export function resetDashboard(): void {
   for (const name of ['accounts', 'online', 'teams', 'updates']) stat(name, '…');
   $('backup-flag').hidden = true;
+  $('files-flag').hidden = true;
   dashSay('');
 }

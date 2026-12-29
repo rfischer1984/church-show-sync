@@ -7,7 +7,8 @@ package server
 // Files never change, so the snapshot is taken first and the files copied after: every file
 // the snapshot points at already exists by then. The snapshot has a temporary name until every
 // file is there and checked, and the rename to its real name is the last step. So a name in the
-// list always means a complete backup, and a Failed Backup never shows up in it.
+// list always means a complete backup, and a Failed Backup never shows up in it. Only a Lost File,
+// with no good copy anywhere, may be missing from one: the admin is told, and backups go on.
 //
 // A restore is staged as `data/restore.sqlite` (already checked and given a new epoch) and
 // put in place by one rename the next time the server starts.
@@ -69,23 +70,29 @@ func runBackup(a *App, k *backupKind) (string, error) {
 	defer a.backingUp.Store(false)
 	keep := k.keep(a)
 	dir := a.Config.BackupDir
-	dest, made, err := makeBackup(a, k, dir)
+	a.backupFolders.Lock()
+	defer a.backupFolders.Unlock()
+	dest, made, review, err := makeBackup(a, k, dir, a.BackupStatus(mainBackups).doubtful())
 	if err != nil {
 		a.backupFailed(mainBackups, err)
 		return "", err
 	}
-	a.backupWorked(mainBackups, filepath.Base(dest), made)
+	a.backupWorked(mainBackups, filepath.Base(dest), made, review)
+	if n := len(review.lost); n > 0 {
+		slog.Warn("backup saved without "+plural(int64(n), "Lost File", "Lost Files"), slog.String("backup", dest))
+	}
 	if err := prune(dir, k, keep); err != nil {
 		slog.Error("backup saved, but removing older backups failed: "+err.Error(), slog.String("backup", dest))
 	}
 	return dest, nil
 }
 
-// makeBackup makes one complete backup in dir, and gives its path and time. A try that fails
-// leaves nothing with a backup's name. The files it did copy stay for the next try.
-func makeBackup(a *App, k *backupKind, dir string) (path string, made int64, err error) {
+// makeBackup makes one complete backup in dir, and gives its path, its time and what's wrong with
+// the live files. Files named doubtful are reread (copyStored). A try that fails leaves nothing
+// with a backup's name. The files it did copy stay for the next try.
+func makeBackup(a *App, k *backupKind, dir string, doubtful hashSet) (path string, made int64, review fileReview, err error) {
 	if err := ensureDir(dir); err != nil {
-		return "", 0, err
+		return "", 0, review, err
 	}
 	removeUnfinished(dir)
 	dest := filepath.Join(dir, fmt.Sprintf("%s%d.sqlite", k.prefix, now()))
@@ -100,31 +107,38 @@ func makeBackup(a *App, k *backupKind, dir string) (path string, made int64, err
 		}
 	}()
 	if err := dbSnapshot(a.Config.DBPath(), tmp); err != nil {
-		return "", 0, fmt.Errorf("couldn't copy the database: %w", err)
+		return "", 0, review, fmt.Errorf("couldn't copy the database: %w", err)
 	}
 	info, err := os.Stat(tmp)
 	if err != nil {
-		return "", 0, err
+		return "", 0, review, err
 	}
 	files, err := dbStoredFiles(tmp)
 	if err != nil {
-		return "", 0, fmt.Errorf("couldn't read the copy of the database: %w", err)
+		return "", 0, review, fmt.Errorf("couldn't read the copy of the database: %w", err)
 	}
 	blobs := &Blobs{root: filepath.Join(dir, "blobs")}
-	if err := copyStored(a.Blobs, blobs, files); err != nil {
-		return "", 0, err
+	review, err = copyStored(a.Blobs, blobs, files, doubtful)
+	if err != nil {
+		return "", 0, review, err
 	}
+	lost := hashSet{}
+	for _, f := range review.lost {
+		lost[f.Hash] = true
+	}
+	files = slices.DeleteFunc(files, func(f storedFile) bool { return lost[f.hash] })
 	if err := checkBackup(tmp, blobs, files); err != nil {
-		return "", 0, err
+		return "", 0, review, err
 	}
+	nameFiles(tmp, review)
 	if err := os.Rename(tmp, dest); err != nil {
-		return "", 0, err
+		return "", 0, review, err
 	}
 	if err := syncDir(dir); err != nil {
 		_ = os.Remove(dest)
-		return "", 0, err
+		return "", 0, review, err
 	}
-	return dest, info.ModTime().Unix(), nil
+	return dest, info.ModTime().Unix(), review, nil
 }
 
 // checkBackup is the quick check every backup gets: the database copy is sound, and every file
@@ -199,11 +213,13 @@ func prune(dir string, k *backupKind, keep int) error {
 }
 
 // Nightly is once an hour a check, and once a day the work: a nightly backup (when the newest
-// nightly one is a day old, there's none, or the last try failed) and housekeeping. Runs until
-// stop is closed.
+// nightly one is a day old, there's none, or the last try failed) and housekeeping. Once a week
+// it starts rereading the backed-up files, beside the hourly checks because that can take longer
+// than an hour. Runs until stop is closed.
 func Nightly(a *App, stop <-chan struct{}) {
 	for {
 		guarded("nightly backup", func() { nightlyOnce(a) })
+		go guarded("weekly check", func() { weeklyOnce(a, stop) })
 		select {
 		case <-stop:
 			return
