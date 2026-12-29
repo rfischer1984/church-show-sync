@@ -230,7 +230,63 @@ func (b *Blobs) place(guard *tempFile, hash BlobHash) error {
 	return nil
 }
 
-// copyMissing copies files dest doesn't have yet (for backups and restores).
+// hasFile: the folder has the file at its recorded size.
+func (b *Blobs) hasFile(f storedFile) bool {
+	info, err := os.Stat(b.Path(f.hash))
+	return err == nil && info.Mode().IsRegular() && info.Size() == f.size
+}
+
+// copyStored copies the files that dest lacks or has at the wrong size (for backups). A live
+// file that's gone or the wrong size itself is an error, and is never copied.
+func copyStored(from, dest *Blobs, files []storedFile) error {
+	for _, f := range files {
+		if dest.hasFile(f) {
+			continue
+		}
+		src, to := from.Path(f.hash), dest.Path(f.hash)
+		if !from.hasFile(f) {
+			if exists(src) {
+				return fmt.Errorf("an uploaded file on the server is the wrong size: %s", src)
+			}
+			return fmt.Errorf("an uploaded file is missing from the server: %s", src)
+		}
+		if err := makeShard(dest.root, filepath.Dir(to)); err != nil {
+			return err
+		}
+		if err := copyIntoPlace(src, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// makeShard makes a shard folder in root, if it isn't there, so that it survives a power cut.
+func makeShard(root, shard string) error {
+	if exists(shard) {
+		return nil
+	}
+	if err := os.MkdirAll(shard, 0o777); err != nil {
+		return err
+	}
+	return syncDir(root)
+}
+
+// copyIntoPlace copies a file under a temporary name and renames it to `to`, so a half-made
+// copy never has the real name.
+func copyIntoPlace(src, to string) error {
+	part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
+	if err := copyFile(src, part, true); err != nil {
+		_ = os.Remove(part)
+		return fmt.Errorf("couldn't copy an uploaded file: %w", err)
+	}
+	if err := os.Rename(part, to); err != nil {
+		_ = os.Remove(part)
+		return err
+	}
+	return syncDir(filepath.Dir(to))
+}
+
+// copyMissing copies files dest doesn't have yet (for restores).
 func copyMissing(from, dest string) error {
 	shards, err := os.ReadDir(from)
 	if err != nil {
@@ -242,13 +298,8 @@ func copyMissing(from, dest string) error {
 			continue
 		}
 		out := filepath.Join(dest, name)
-		if !exists(out) {
-			if err := os.MkdirAll(out, 0o777); err != nil {
-				return err
-			}
-			if err := syncDir(dest); err != nil {
-				return err
-			}
+		if err := makeShard(dest, out); err != nil {
+			return err
 		}
 		files, err := os.ReadDir(filepath.Join(from, name))
 		if err != nil {
@@ -260,17 +311,7 @@ func copyMissing(from, dest string) error {
 			if exists(to) || filepath.Ext(f.Name()) == ".partial" {
 				continue
 			}
-			if err := os.MkdirAll(out, 0o777); err != nil {
-				return err
-			}
-			part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
-			if err := copyFile(src, part, true); err != nil {
-				return fmt.Errorf("couldn't copy %s: %w", src, err)
-			}
-			if err := os.Rename(part, to); err != nil {
-				return err
-			}
-			if err := syncDir(out); err != nil {
+			if err := copyIntoPlace(src, to); err != nil {
 				return err
 			}
 		}

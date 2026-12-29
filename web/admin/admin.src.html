@@ -64,6 +64,12 @@
     <a class="service-flag" id="service-flag" href="#service-mode" hidden><svg data-icon="lock"></svg><b>Service Mode is on</b><span id="service-flag-until"></span></a>
     <section class="page" id="page-dashboard" aria-labelledby="dashboard-title" hidden>
       <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
+      <div class="warning" id="backup-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
+        <p id="backup-flag-text"></p>
+        <p id="backup-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -408,8 +414,13 @@
         <div class="msg" id="storage-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="backups-title">
-        <h2 id="backups-title">Backups</h2>
+        <h2 id="backups-title" tabindex="-1">Backups</h2>
         <p class="muted">The server backs up its database and files every night and keeps the newest few.</p>
+        <div class="warning" id="backup-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>Backups are failing</b></p>
+          <p id="backup-warning-since"></p>
+          <p id="backup-warning-reason"></p>
+        </div>
         <dl class="facts" id="backup-facts"></dl>
         <fieldset class="team-fields setting-fields" id="backup-fields" aria-labelledby="backups-title">
           <div class="setting">

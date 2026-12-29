@@ -517,6 +517,12 @@ var storedKinds = map[string]storedKind{
 	storedBackupDownload: {"backup", settingsLink, func(d *activityDetail) string {
 		return d.By + " downloaded the backup " + d.File + " (" + byteWords(d.Bytes) + ")"
 	}},
+	storedBackupFailed: {"backup", settingsLink, func(d *activityDetail) string {
+		return "Backups started failing: " + d.Reason
+	}},
+	storedBackupRecovered: {"backup", settingsLink, func(d *activityDetail) string {
+		return "Backups are working again: " + d.File
+	}},
 }
 
 func noLink(*activityDetail) string       { return "" }

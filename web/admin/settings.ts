@@ -5,11 +5,13 @@ import { $, actionButton, fact, h, messenger, sayOk, table, type Say } from './d
 import { adminAction, api, downloadFile, errorText, load, me, newest } from './api.js';
 import { openDialog } from './dialog.js';
 import { bytes, when } from './format.js';
+import { failingWords, failureReason, lastGood } from './backup-status.js';
 import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage } from './types.js';
 
 const passwordMsg = $('password-msg');
 const passwordSay = messenger(passwordMsg);
 const settingsUrl = '/v1/admin/settings';
+const backupsUrl = '/v1/admin/backups';
 const settingsRequests = newest();
 
 /** A size in MB: a MB/GB choice, and maybe a No limit tick box. */
@@ -127,11 +129,16 @@ function showStorage(page: SettingsPage): void {
 }
 
 function showBackups(info: BackupsInfo): void {
-  const newestFile = info.files[0];
+  const status = info.status.main;
+  const working = status.last_good ? h('span', { className: 'green', text: 'Working' }) : 'No backup made yet';
   $('backup-facts').replaceChildren(
+    fact('Status', status.failure ? h('span', { className: 'red', text: 'Failing' }) : working),
+    fact('Last good backup', lastGood(status, info.files.length > 0)),
     fact('Backup folder', info.folder),
-    fact('Newest backup', newestFile ? when(newestFile.created) : 'None yet'),
   );
+  $('backup-warning').hidden = !status.failure;
+  $('backup-warning-since').textContent = failingWords(status);
+  $('backup-warning-reason').textContent = failureReason(status);
   $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
   $('backup-list').replaceChildren(info.files.length
     ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -163,7 +170,8 @@ function showSettingsPage(page: SettingsPage, touched?: SettingCard): void {
   showBackups(page.backups);
 }
 
-export function showSettings(): void {
+/** Shows the page; the address #settings/backups goes to the Backups card. */
+export function showSettings(path: string[]): void {
   const user = me();
   $('settings-name').textContent = user?.name ?? '';
   $('settings-email').textContent = user?.email ?? '';
@@ -173,7 +181,9 @@ export function showSettings(): void {
   const still = settingsRequests.next();
   void load(storageCard.say, async current => {
     const page = await api<SettingsPage>('GET', settingsUrl);
-    if (current() && still()) showSettingsPage(page);
+    if (!current() || !still()) return;
+    showSettingsPage(page);
+    if (path[0] === 'backups') $('backups-title').focus();
   });
 }
 
@@ -193,6 +203,7 @@ export function resetSettings(): void {
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();
+  $('backup-warning').hidden = true;
 }
 
 /** Saves the card's changed settings. */
@@ -250,7 +261,11 @@ $('backup-now').addEventListener('click', () => {
     const label = $('backup-now-label');
     label.textContent = 'Backing up…';
     try {
-      const made = await api<BackupMade>('POST', '/v1/admin/backups');
+      const made = await api<BackupMade>('POST', backupsUrl).catch(async (e: unknown) => {
+        const info = await api<BackupsInfo>('GET', backupsUrl).catch(() => null);
+        if (info && current()) showBackups(info);
+        throw e;
+      });
       if (!current()) return;
       showBackups(made.backups);
       sayOk(backupCard.box, 'Backed up: ' + made.backup.name + ' (' + bytes(made.backup.size) + ').');
@@ -269,7 +284,7 @@ function confirmDownload(name: string, size: number): void {
     ],
     submit: 'Download',
     run: async () => {
-      await downloadFile('/v1/admin/backups/' + encodeURIComponent(name), name);
+      await downloadFile(backupsUrl + '/' + encodeURIComponent(name), name);
       sayOk(backupCard.box, 'Downloaded ' + name + '.');
     },
   });

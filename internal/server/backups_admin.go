@@ -12,8 +12,8 @@ package server
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,11 +32,14 @@ type BackupFile struct {
 	mtime   int64  // nanoseconds, so backups made in the same second still sort newest first
 }
 
-// BackupsInfo is the backup folder, its backups (newest first) and whether one is running.
+// BackupsInfo is the backup folder, its backups (newest first), whether one is running and
+// whether they work.
 type BackupsInfo struct {
 	Folder  string       `json:"folder"`
 	Files   []BackupFile `json:"files"`
 	Running bool         `json:"running"`
+	// Status is how backups are going, by place.
+	Status map[backupPlace]BackupStatus `json:"status"`
 }
 
 // BackupMade is Back Up Now's answer: the new backup and the list after it.
@@ -70,7 +73,11 @@ const (
 )
 
 func backupsInfo(a *App) BackupsInfo {
-	return BackupsInfo{Folder: a.Config.BackupDir, Files: backupFiles(a.Config.BackupDir), Running: a.backingUp.Load()}
+	status := map[backupPlace]BackupStatus{}
+	for _, place := range backupPlaces {
+		status[place] = a.BackupStatus(place)
+	}
+	return BackupsInfo{Folder: a.Config.BackupDir, Files: backupFiles(a.Config.BackupDir), Running: a.backingUp.Load(), Status: status}
 }
 
 func adminBackups(a *App, w http.ResponseWriter, r *http.Request) error {
@@ -81,7 +88,8 @@ func adminBackups(a *App, w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// adminBackupNow takes a backup now, as the nightly job does, and answers when it's done.
+// adminBackupNow takes a backup now, as the nightly job does, and answers when it's done. The
+// admin sees why it failed, to test a fix at once.
 func adminBackupNow(a *App, w http.ResponseWriter, r *http.Request) error {
 	s, err := requireAdminPage(a, r)
 	if err != nil {
@@ -92,7 +100,8 @@ func adminBackupNow(a *App, w http.ResponseWriter, r *http.Request) error {
 		return apiErr(http.StatusConflict, backupRunning)
 	}
 	if err != nil {
-		return fmt.Errorf("back up now: %w", err)
+		slog.Error("backup failed: " + err.Error())
+		return apiErr(http.StatusInternalServerError, "The backup failed: "+err.Error())
 	}
 	made := BackupFile{Name: filepath.Base(path), Manual: true}
 	if info, err := os.Stat(path); err == nil {
