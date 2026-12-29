@@ -34,6 +34,8 @@ type Config struct {
 	Quota      *uint64
 	BackupDir  string
 	BackupKeep int
+	// BackupCopyDir is the Second Copy's folder. Empty: none.
+	BackupCopyDir string
 	// Public keys a release must be signed with (base64). Empty: not checked here (apps still
 	// check).
 	ReleaseKeys []string
@@ -105,6 +107,7 @@ func ConfigFromEnv() (*Config, error) {
 	if s, ok := v("SYNC_BACKUP_DIR"); ok {
 		c.BackupDir = s
 	}
+	c.BackupCopyDir, _ = v("SYNC_BACKUP_COPY_DIR")
 	keep, err := num("SYNC_BACKUP_KEEP", 7)
 	if err != nil {
 		return nil, err
@@ -271,6 +274,8 @@ type App struct {
 	backingUp atomic.Bool
 	// backupStatus is whether backups are working (backup_status.go).
 	backupStatus backupStatuses
+	// secondCopy is copying backups to another folder (second_copy.go).
+	secondCopy *secondCopy
 	// housekept is when the nightly job last did its housekeeping (only Nightly touches it).
 	housekept time.Time
 }
@@ -322,7 +327,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

@@ -18,7 +18,7 @@ type backupPlace string
 // mainBackups is the backup folder.
 const mainBackups backupPlace = "main"
 
-var backupPlaces = []backupPlace{mainBackups}
+var backupPlaces = []backupPlace{mainBackups, secondCopyBackups}
 
 // BackupStatus is how backups to one place are going. LastGood is when the newest complete
 // backup was made (null: none since the server started keeping this). Failure is null unless
@@ -73,6 +73,13 @@ func (s *backupStatuses) set(db *DB, place backupPlace, next BackupStatus, file 
 		s.latest = map[backupPlace]heldStatus{}
 	}
 	s.latest[place] = heldStatus{next, err != nil}
+}
+
+// forget drops what memory holds about a place, once the database has let go of it.
+func (s *backupStatuses) forget(place backupPlace) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.latest, place)
 }
 
 // BackupStatus is how backups to a place are going now.

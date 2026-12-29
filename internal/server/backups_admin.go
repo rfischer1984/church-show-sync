@@ -39,7 +39,8 @@ type BackupsInfo struct {
 	Files   []BackupFile `json:"files"`
 	Running bool         `json:"running"`
 	// Status is how backups are going, by place.
-	Status map[backupPlace]BackupStatus `json:"status"`
+	Status     map[backupPlace]BackupStatus `json:"status"`
+	SecondCopy SecondCopyInfo               `json:"second_copy"`
 }
 
 // BackupMade is Back Up Now's answer: the new backup and the list after it.
@@ -77,7 +78,7 @@ func backupsInfo(a *App) BackupsInfo {
 	for _, place := range backupPlaces {
 		status[place] = a.BackupStatus(place)
 	}
-	return BackupsInfo{Folder: a.Config.BackupDir, Files: backupFiles(a.Config.BackupDir), Running: a.backingUp.Load(), Status: status}
+	return BackupsInfo{Folder: a.Config.BackupDir, Files: backupFiles(a.Config.BackupDir), Running: a.backingUp.Load(), Status: status, SecondCopy: secondCopyInfo(a)}
 }
 
 func adminBackups(a *App, w http.ResponseWriter, r *http.Request) error {

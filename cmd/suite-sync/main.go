@@ -184,6 +184,10 @@ func run(args []string) error {
 				return err
 			}
 			fmt.Printf("Saved %s\n", p)
+			if err := server.CLISecondCopy(a); err != nil {
+				// The backup itself is made, so the command still succeeds.
+				fmt.Fprintf(os.Stderr, "The Second Copy failed: %v\n", err)
+			}
 			return nil
 		})
 	case is("restore", "*"):
@@ -351,6 +355,7 @@ func serve(config *server.Config) error {
 	}
 	stop := make(chan struct{})
 	go server.Nightly(a, stop)
+	go server.SecondCopies(a, stop)
 	go server.MaintainTemplates(a, stop)
 	ln, err := net.Listen("tcp", config.Addr)
 	if err != nil {

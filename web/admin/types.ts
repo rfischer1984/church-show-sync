@@ -293,7 +293,21 @@ export interface BackupsInfo {
   files: BackupFile[];
   running: boolean;
   /** By place; main is the backup folder. */
-  status: { main: BackupStatus };
+  status: { main: BackupStatus; second_copy: BackupStatus };
+  second_copy: SecondCopy;
+}
+
+/** The Second Copy's folder, empty when it's off. */
+export interface SecondCopy {
+  folder: string;
+  source: 'saved' | 'env' | 'default';
+  /** The folder in the server's setup file, or empty. */
+  setup: string;
+  /** The folder was last seen on the same disk as the live data. */
+  same_disk: boolean;
+  running: boolean;
+  updated?: number;
+  updated_by?: string;
 }
 
 export interface SettingsPage {

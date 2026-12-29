@@ -453,6 +453,12 @@ dialog p { margin: 6px 0; }
         <p id="backup-flag-reason"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="copy-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+        <p id="copy-flag-text"></p>
+        <p id="copy-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
 <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#203460"/><stop offset=".55" stop-color="#a3bcff"/><stop offset="1" stop-color="#445888"/></linearGradient>
@@ -824,6 +830,31 @@ dialog p { margin: 6px 0; }
         </fieldset>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <h3 id="copy-title">Second Copy</h3>
+        <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
+        <div class="warning" id="copy-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+          <p id="copy-warning-since"></p>
+          <p id="copy-warning-reason"></p>
+        </div>
+        <div class="warning" id="copy-same-disk" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>This folder is on the same disk as the live data</b></p>
+          <p>If that disk dies, both are lost. A folder on another disk is safer.</p>
+        </div>
+        <dl class="facts" id="copy-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="copy-fields" aria-labelledby="copy-title">
+          <div class="setting">
+            <label for="copy-folder">Folder on the server</label>
+            <input id="copy-folder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="copy-folder-help copy-source">
+            <small class="help" id="copy-folder-help">Type its full path. The folder must be there already. With Docker, use the path inside the container.</small>
+            <div class="source" id="copy-source"></div>
+          </div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="copy-save" disabled>Use This Folder</button>
+            <button type="button" id="copy-off" disabled>Turn Off</button>
+          </div>
+        </fieldset>
+        <div class="msg" id="copy-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="email-title">
         <h2 id="email-title">Email</h2>
@@ -1237,10 +1268,18 @@ async function send(method, path, body) {
     }
     return res;
 }
+/** A failed answer: the server's words for it and the HTTP status. */
+class ApiError extends Error {
+    status;
+    constructor(message, status) {
+        super(message);
+        this.status = status;
+    }
+}
 /** The server's `{"error"}` text for a failed answer. */
 function failure(res, data) {
     const error = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : '';
-    return new Error(error || 'The server answered ' + res.status + '.');
+    return new ApiError(error || 'The server answered ' + res.status + '.', res.status);
 }
 async function api(method, path, body, readResult = true) {
     const res = await send(method, path, body);
@@ -1699,7 +1738,7 @@ async function loadCounts(current) {
     stat('online', String(online), 'of ' + count(devices.devices.length, 'signed-in computer', 'signed-in computers'));
     stat('teams', String(teams.teams.length), '');
 }
-/** Shows the warning only while backups are failing. */
+/** Shows a warning only while backups or the Second Copy are failing. */
 async function loadBackupWarning(current) {
     const info = await api('GET', '/v1/admin/backups');
     if (!current())
@@ -1708,6 +1747,10 @@ async function loadBackupWarning(current) {
     $('backup-flag').hidden = !status.failure;
     $('backup-flag-text').textContent = failingWords(status) + ' Last good backup: ' + lastGood(status, info.files.length > 0) + '.';
     $('backup-flag-reason').textContent = failureReason(status);
+    const copy = info.status.second_copy;
+    $('copy-flag').hidden = !copy.failure;
+    $('copy-flag-text').textContent = failingWords(copy) + ' Last good Second Copy: ' + lastGood(copy, false) + '.';
+    $('copy-flag-reason').textContent = failureReason(copy);
 }
 onReleases(list => {
     const apps = new Set(list.map(r => r.app)).size;
@@ -1723,6 +1766,7 @@ function resetDashboard() {
     for (const name of ['accounts', 'online', 'teams', 'updates'])
         stat(name, '…');
     $('backup-flag').hidden = true;
+    $('copy-flag').hidden = true;
     dashSay('');
 }
 
@@ -2777,6 +2821,109 @@ $('email-test').addEventListener('click', () => {
     });
 });
 
+// ---- web/admin/second-copy.ts
+// Settings, Backups: the Second Copy, the same backups in another folder an admin chose.
+const copyUrl = '/v1/admin/second-copy';
+const copyBox = $('copy-msg');
+const copySay = messenger(copyBox);
+const copyInput = $('copy-folder');
+const copyRequests = newest();
+const COPY_CHECK_MS = 3000;
+let loadedFolder = '';
+let copyTimer = 0;
+function updateCopyButtons() {
+    // A folder that stopped working can be chosen again, such as for a new drive.
+    $('copy-save').disabled = copyInput.value.trim() === '';
+    $('copy-off').disabled = loadedFolder === '';
+}
+/** Shows the Second Copy. A folder the admin is typing stays, unless `saved`. */
+function showSecondCopy(info, saved = false) {
+    const copy = info.second_copy;
+    const status = info.status.second_copy;
+    const typing = !saved && copyInput.value.trim() !== loadedFolder;
+    loadedFolder = copy.folder;
+    if (!typing)
+        copyInput.value = copy.folder;
+    const state = copy.running ? 'Copying…'
+        : status.failure ? h('span', { className: 'red', text: 'Failing' })
+            : status.last_good ? h('span', { className: 'green', text: 'Working' }) : 'No copy made yet';
+    $('copy-facts').replaceChildren(...copy.folder
+        ? [fact('Second Copy', state), fact('Last good Second Copy', lastGood(status, false)), fact('Second Copy folder', copy.folder)]
+        : [fact('Second Copy', 'Off')]);
+    $('copy-warning').hidden = !status.failure;
+    $('copy-warning-since').textContent = failingWords(status);
+    $('copy-warning-reason').textContent = failureReason(status);
+    // While it fails, the disk it was seen on may be the one the drive is missing from.
+    $('copy-same-disk').hidden = !copy.same_disk || !!status.failure;
+    const source = $('copy-source');
+    if (copy.source === 'saved') {
+        source.replaceChildren(h('small', { text: 'Set here' + (copy.updated_by ? ' by ' + copy.updated_by : '') + (copy.updated ? ', ' + when(copy.updated) : '') + '. ' }));
+        if (copy.setup) {
+            const back = actionButton('Use setup file value (' + copy.setup + ')', () => saveSecondCopy({ clear: true }));
+            back.classList.add('link');
+            source.append(back);
+        }
+    }
+    else {
+        source.replaceChildren(h('small', { text: copy.source === 'env' ? 'From the server\'s setup file (SYNC_BACKUP_COPY_DIR).' : 'Default.' }));
+    }
+    updateCopyButtons();
+    window.clearTimeout(copyTimer);
+    copyTimer = copy.running ? window.setTimeout(checkSecondCopy, COPY_CHECK_MS) : 0;
+}
+/** Looks again while a copy runs and the Settings page is open. */
+function checkSecondCopy() {
+    copyTimer = 0;
+    if ($('page-settings').hidden)
+        return;
+    const still = copyRequests.next();
+    void load(copySay, async (current) => {
+        const info = await api('GET', '/v1/admin/backups');
+        if (current() && still())
+            showSecondCopy(info);
+    });
+}
+function resetSecondCopy() {
+    copyRequests.drop();
+    window.clearTimeout(copyTimer);
+    copyTimer = 0;
+    loadedFolder = '';
+    copyInput.value = '';
+    copySay('');
+    $('copy-facts').replaceChildren();
+    $('copy-source').replaceChildren();
+    $('copy-warning').hidden = true;
+    $('copy-same-disk').hidden = true;
+    updateCopyButtons();
+}
+async function sendSecondCopy(body) {
+    const info = await api('PUT', copyUrl, body);
+    copyRequests.drop();
+    showSecondCopy(info, true);
+    sayOk(copyBox, info.second_copy.folder ? 'Saved. Backups are copied there now, and after each backup.' : 'The Second Copy is off. The files already copied are still in the folder.');
+}
+function saveSecondCopy(body) {
+    void adminAction('copy-fields', copySay, async (current) => {
+        try {
+            await sendSecondCopy(body);
+        }
+        catch (e) {
+            if (!(e instanceof ApiError) || e.status !== 409 || !current())
+                throw e;
+            openDialog({
+                title: 'Use this folder?',
+                body: [h('p', { text: e.message })],
+                submit: 'Use This Folder',
+                danger: true,
+                run: () => sendSecondCopy({ ...body, confirm: true }),
+            });
+        }
+    });
+}
+copyInput.addEventListener('input', updateCopyButtons);
+$('copy-save').addEventListener('click', () => saveSecondCopy({ folder: copyInput.value.trim() }));
+$('copy-off').addEventListener('click', () => saveSecondCopy({ folder: '' }));
+
 // ---- web/admin/settings.ts
 // Settings: who is signed in, signing out, changing the admin's own password, and the server's
 // settings (storage limits, backups, Service Mode timing, cleanup times), one card each. The
@@ -2876,6 +3023,7 @@ function showBackups(info) {
     $('backup-warning').hidden = !status.failure;
     $('backup-warning-since').textContent = failingWords(status);
     $('backup-warning-reason').textContent = failureReason(status);
+    showSecondCopy(info);
     $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
     $('backup-list').replaceChildren(info.files.length
         ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -2940,6 +3088,7 @@ function resetSettings() {
         $(c.save).disabled = true;
     }
     resetEmail();
+    resetSecondCopy();
     $('storage-use').replaceChildren();
     $('backup-facts').replaceChildren();
     $('backup-list').replaceChildren();

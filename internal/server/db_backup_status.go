@@ -36,9 +36,9 @@ func backupStatusSave(c *Conn, t int64, place backupPlace, next BackupStatus, fi
 		}
 		switch {
 		case before.Failure == nil && next.Failure != nil:
-			return activityRecord(c, next.Failure.Since, storedBackupFailed, "", activityDetail{Reason: next.Failure.Reason})
+			return activityRecord(c, next.Failure.Since, storedBackupFailed, "", activityDetail{Place: place, Reason: next.Failure.Reason})
 		case before.Failure != nil && next.Failure == nil:
-			return activityRecord(c, t, storedBackupRecovered, "", activityDetail{File: file})
+			return activityRecord(c, t, storedBackupRecovered, "", activityDetail{Place: place, File: file})
 		}
 		return nil
 	})

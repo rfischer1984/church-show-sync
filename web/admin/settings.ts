@@ -7,6 +7,7 @@ import { adminAction, api, downloadFile, errorText, load, me, newest } from './a
 import { openDialog } from './dialog.js';
 import { resetEmail, showEmail } from './email.js';
 import { bytes, when } from './format.js';
+import { resetSecondCopy, showSecondCopy } from './second-copy.js';
 import { failingWords, failureReason, lastGood } from './backup-status.js';
 import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage } from './types.js';
 
@@ -141,6 +142,7 @@ function showBackups(info: BackupsInfo): void {
   $('backup-warning').hidden = !status.failure;
   $('backup-warning-since').textContent = failingWords(status);
   $('backup-warning-reason').textContent = failureReason(status);
+  showSecondCopy(info);
   $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';
   $('backup-list').replaceChildren(info.files.length
     ? table(['Backup', 'Date', 'Size', ''], info.files.map(file => [
@@ -204,6 +206,7 @@ export function resetSettings(): void {
     $<HTMLButtonElement>(c.save).disabled = true;
   }
   resetEmail();
+  resetSecondCopy();
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();

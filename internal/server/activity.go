@@ -524,9 +524,15 @@ var storedKinds = map[string]storedKind{
 		return d.By + " turned email off"
 	}},
 	storedBackupFailed: {"backup", settingsLink, func(d *activityDetail) string {
+		if d.Place == secondCopyBackups {
+			return "The Second Copy started failing: " + d.Reason
+		}
 		return "Backups started failing: " + d.Reason
 	}},
 	storedBackupRecovered: {"backup", settingsLink, func(d *activityDetail) string {
+		if d.Place == secondCopyBackups {
+			return "The Second Copy is working again: " + d.File
+		}
 		return "Backups are working again: " + d.File
 	}},
 }

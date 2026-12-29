@@ -78,6 +78,7 @@ func runBackup(a *App, k *backupKind) (string, error) {
 	if err := prune(dir, k, keep); err != nil {
 		slog.Error("backup saved, but removing older backups failed: "+err.Error(), slog.String("backup", dest))
 	}
+	a.secondCopy.due()
 	return dest, nil
 }
 
@@ -295,6 +296,9 @@ func applyPendingRestore(config *Config) error {
 	}
 	if len(dropped) > 0 {
 		slog.Warn("restore: these releases were in the backup but stay unpublished: " + strings.Join(dropped, ", "))
+	}
+	if err := dbKeepServerID(staged, config.DBPath()); err != nil {
+		return err
 	}
 	if err := dbRetire(config.DBPath(), filepath.Join(config.Data, fmt.Sprintf("before-restore-%d", now()))); err != nil {
 		return err

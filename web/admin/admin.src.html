@@ -70,6 +70,12 @@
         <p id="backup-flag-reason"></p>
         <p><a href="#settings/backups">Open Backups</a></p>
       </div>
+      <div class="warning" id="copy-flag" role="status" hidden>
+        <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+        <p id="copy-flag-text"></p>
+        <p id="copy-flag-reason"></p>
+        <p><a href="#settings/backups">Open Backups</a></p>
+      </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>
@@ -437,6 +443,31 @@
         </fieldset>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <h3 id="copy-title">Second Copy</h3>
+        <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
+        <div class="warning" id="copy-warning" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>The Second Copy is failing</b></p>
+          <p id="copy-warning-since"></p>
+          <p id="copy-warning-reason"></p>
+        </div>
+        <div class="warning" id="copy-same-disk" role="status" hidden>
+          <p class="row"><svg data-icon="alert"></svg><b>This folder is on the same disk as the live data</b></p>
+          <p>If that disk dies, both are lost. A folder on another disk is safer.</p>
+        </div>
+        <dl class="facts" id="copy-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="copy-fields" aria-labelledby="copy-title">
+          <div class="setting">
+            <label for="copy-folder">Folder on the server</label>
+            <input id="copy-folder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="copy-folder-help copy-source">
+            <small class="help" id="copy-folder-help">Type its full path. The folder must be there already. With Docker, use the path inside the container.</small>
+            <div class="source" id="copy-source"></div>
+          </div>
+          <div class="setting-row">
+            <button class="primary" type="button" id="copy-save" disabled>Use This Folder</button>
+            <button type="button" id="copy-off" disabled>Turn Off</button>
+          </div>
+        </fieldset>
+        <div class="msg" id="copy-msg" role="status"></div>
       </article>
       <article class="card" aria-labelledby="email-title">
         <h2 id="email-title">Email</h2>
