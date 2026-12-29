@@ -117,7 +117,7 @@ A computer that's already signed in learns the local address by itself. It uses 
    docker compose up -d
    ```
 
-4. On the admin page, open Settings. Local Connections shows the Server Code and the address. Give the server a name, check that the Web Address is right and choose **Save**. Without a saved Web Address, computers that use it can't find the local one.
+4. On the admin page, open Settings. Local Connections shows the Server Code and the address. Give the server a name, check that the Web Address is right and choose **Save**. It must be the same address that people type in Church Show. Without it, computers that sign in over the internet can't find the local one.
 
 Don't forward port 47811 on your router. The server turns away visitors from outside your network, but Docker can hide where a visitor comes from.
 
