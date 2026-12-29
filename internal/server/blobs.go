@@ -263,7 +263,15 @@ func (b *Blobs) look(f storedFile, reread bool) (fileState, error) {
 	case !reread:
 		return fileGood, nil
 	}
-	in, err := os.Open(b.Path(f.hash))
+	return b.reread(f.hash)
+}
+
+// reread is how a file is in this folder, going by its contents alone.
+func (b *Blobs) reread(hash BlobHash) (fileState, error) {
+	in, err := os.Open(b.Path(hash))
+	if errors.Is(err, fs.ErrNotExist) {
+		return fileGone, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -274,7 +282,7 @@ func (b *Blobs) look(f storedFile, reread bool) (fileState, error) {
 		return fileDamaged, nil
 	case err != nil:
 		return 0, err
-	case sum != f.hash:
+	case sum != hash:
 		return fileDamaged, nil
 	}
 	return fileGood, nil
@@ -419,12 +427,12 @@ func makeShard(root, shard string) error {
 var errDamagedSource = errors.New("the file is damaged")
 
 // copyIntoPlace copies a file under a temporary name and renames it to `to`, so a half-made
-// copy never has the real name. With want, a copy that doesn't have that hash isn't put in place
+// copy never has the real name. A copy that doesn't have the hash want isn't put in place
 // (errDamagedSource).
 func copyIntoPlace(src, to string, want BlobHash) error {
 	part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
 	sum, err := copyFileSum(src, part, true)
-	if want != "" && (errors.Is(err, errUnreadable) || err == nil && sum != want) {
+	if errors.Is(err, errUnreadable) || err == nil && sum != want {
 		_ = os.Remove(part)
 		return errDamagedSource
 	}
@@ -439,37 +447,53 @@ func copyIntoPlace(src, to string, want BlobHash) error {
 	return syncDir(filepath.Dir(to))
 }
 
-// copyMissing copies files dest doesn't have yet (for restores).
-func copyMissing(from, dest string) error {
-	shards, err := os.ReadDir(from)
-	if err != nil {
-		return nil
+// restoreFiles puts a backup folder's files in the live data, for a restore. A good live file is
+// left as it is, and only a file that matches its hash is put in place, in one step, because the
+// server may be running. It goes on past the files it can't put back, and gives why for those of
+// needed. The backup folder's other files are for other backups.
+func restoreFiles(from, live *Blobs, needed []storedFile) map[BlobHash]error {
+	failed := map[BlobHash]error{}
+	done := hashSet{}
+	for _, f := range needed {
+		done[f.hash] = true
+		if err := restoreFile(from, live, f.hash); err != nil {
+			failed[f.hash] = err
+		}
 	}
+	shards, _ := os.ReadDir(from.root)
 	for _, shard := range shards {
-		name := shard.Name()
-		if name == "tmp" || name == partialDir || !shard.IsDir() {
-			continue
-		}
-		out := filepath.Join(dest, name)
-		if err := makeShard(dest, out); err != nil {
-			return err
-		}
-		files, err := os.ReadDir(filepath.Join(from, name))
-		if err != nil {
-			return err
-		}
+		files, _ := os.ReadDir(filepath.Join(from.root, shard.Name()))
 		for _, f := range files {
-			src := filepath.Join(from, name, f.Name())
-			to := filepath.Join(out, f.Name())
-			if exists(to) || filepath.Ext(f.Name()) == ".partial" {
+			hash, err := ParseBlobHash(f.Name())
+			if err != nil || f.Name()[:2] != shard.Name() || done[hash] {
 				continue
 			}
-			if err := copyIntoPlace(src, to, ""); err != nil {
-				return err
-			}
+			_ = restoreFile(from, live, hash)
 		}
 	}
-	return nil
+	return failed
+}
+
+func restoreFile(from, live *Blobs, hash BlobHash) error {
+	state, err := live.reread(hash)
+	if err != nil {
+		return fmt.Errorf("couldn't look at the server's own copy: %w", err)
+	}
+	if state == fileGood {
+		return nil
+	}
+	src, to := from.Path(hash), live.Path(hash)
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return errors.New("the backup folder doesn't have it")
+	}
+	if err := makeShard(live.root, filepath.Dir(to)); err != nil {
+		return err
+	}
+	err = copyIntoPlace(src, to, hash)
+	if errors.Is(err, errDamagedSource) {
+		return errors.New("it's damaged in the backup folder")
+	}
+	return err
 }
 
 // copyFile copies a file's bytes; durable also syncs the copy to disk (plain is

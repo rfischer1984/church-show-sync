@@ -191,8 +191,16 @@ func run(args []string) error {
 			return nil
 		})
 	case is("restore", "*"):
-		if err := server.StageRestore(config, at(1)); err != nil {
+		missing, err := server.StageRestore(config, at(1))
+		if err != nil {
 			return err
+		}
+		if n := len(missing); n > 0 {
+			files := "uploaded files"
+			if n == 1 {
+				files = "uploaded file"
+			}
+			fmt.Printf("%d %s couldn't be restored:\n- %s\nThe rest of the backup is restored without them.\n\n", n, files, strings.Join(missing, "\n- "))
 		}
 		fmt.Println("The backup will be put in place when the server next starts. Restart it now. App releases stay as they are at that moment.")
 		return nil

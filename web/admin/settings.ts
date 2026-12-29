@@ -148,7 +148,7 @@ function showBackups(info: BackupsInfo): void {
   $('files-warning-text').replaceChildren(...troubles.map(text => h('p', { text })));
   $('troubled-files').replaceChildren(
     ...troubledFiles('Lost Files', 'Upload the missing ones again from a computer that still has them. A damaged one has to be removed from the server\'s files first. The warning goes away after the next backup.', status.lost),
-    ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts the missing ones back. It also puts every library back to how it was when that backup was made.', status.backup_only),
+    ...troubledFiles('Files only in the backup folder', 'Restoring the newest backup puts these files back, also in place of damaged ones. It also puts every library back to how it was when that backup was made.', status.backup_only),
   );
   showSecondCopy(info);
   $('backup-now-label').textContent = info.running ? 'Backing up…' : 'Back Up Now';

@@ -492,16 +492,7 @@ func lostEmail(files []TroubledFile) notice {
 	var b strings.Builder
 	b.WriteString(plural(n, "uploaded file is", "uploaded files are") + " lost: gone or damaged on the server, with no good copy in any backup folder.\n\n")
 	for _, f := range files[:min(len(files), filesInEmail)] {
-		name := oneLine(f.Name)
-		if where := oneLine(f.Where); name == "" {
-			name = where
-		} else if where != "" {
-			name += ", " + where
-		}
-		if name == "" {
-			name = "A file with no name to show"
-		}
-		b.WriteString("- " + name + " (" + byteWords(f.Size) + ")\n")
+		b.WriteString("- " + fileWords(f) + "\n")
 	}
 	if more := n - filesInEmail; more > 0 {
 		fmt.Fprintf(&b, "- and %d more\n", more)
@@ -512,6 +503,20 @@ func lostEmail(files []TroubledFile) notice {
 	}
 	b.WriteString("Backups go on without them.\n\n" + seeBackups)
 	return notice{subject: plural(n, "uploaded file is", "uploaded files are") + " lost", text: b.String()}
+}
+
+// fileWords is what an admin knows a file by, and its size.
+func fileWords(f TroubledFile) string {
+	name := oneLine(f.Name)
+	if where := oneLine(f.Where); name == "" {
+		name = where
+	} else if where != "" {
+		name += ", " + where
+	}
+	if name == "" {
+		name = "A file with no name to show"
+	}
+	return name + " (" + byteWords(f.Size) + ")"
 }
 
 func lowEmail(place backupPlace, w SpaceWarning) notice {

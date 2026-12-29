@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -254,4 +255,75 @@ func TestSyncingAndBackupsGoOnDuringTheCheck(t *testing.T) {
 	for _, f := range arr(get(s.backupsWhen("the check", checked), "files")) {
 		eq(t, get(f, "check"), "good")
 	}
+}
+
+// A restore puts good files in place of missing and damaged ones, never the other way round, also
+// while the server runs. It's finished whatever it finds, and says which files it couldn't put back.
+func TestRestoreOnlyPutsGoodFilesInPlace(t *testing.T) {
+	s := setNew(t)
+	texts := []string{"live is gone!", "live damaged!", "backup damaged, live gone", "backup damaged, live fine", "both damaged!", "both are gone", "nothing wrong"}
+	files := s.backedUp(texts...)
+	gone, bad, noGood, liveFine, both, neither, fine := files[0], files[1], files[2], files[3], files[4], files[5], files[6]
+	list := s.backups()
+	name := get(list, "files", 0, "name").(string)
+	other := s.backupFile("ab" + hexSha([]byte("other"))[2:])
+	s.write(other, "a damaged file this backup doesn't need")
+	s.remove(s.liveFile(gone))
+	s.write(s.liveFile(bad), "live dAmaged!")
+	s.write(s.backupFile(noGood), "backup dAmaged, live gone")
+	s.remove(s.liveFile(noGood))
+	s.write(s.backupFile(liveFine), "backup dAmaged, live fine")
+	s.write(s.backupFile(both), "both dAmaged!")
+	s.write(s.liveFile(both), "both daMaged!")
+	s.remove(s.backupFile(neither))
+	s.remove(s.liveFile(neither))
+
+	out := s.cli("", "restore", filepath.Join(s.dir, "backups", name))
+	s.holds(s.liveFile(gone), "live is gone!")
+	s.holds(s.liveFile(bad), "live damaged!")
+	s.holds(s.liveFile(liveFine), "backup damaged, live fine")
+	s.holds(s.liveFile(fine), "nothing wrong")
+	s.holds(s.liveFile(both), "both daMaged!")
+	for _, hash := range []string{noGood, neither} {
+		if _, err := os.Stat(s.liveFile(hash)); err == nil {
+			t.Fatal("a file that isn't right was put in place")
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.dir, "data", "blobs", "??", "*.partial")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	for hash, listed := range map[string]bool{noGood: true, both: true, neither: true, gone: false, bad: false, liveFine: false, fine: false, filepath.Base(other): false} {
+		if strings.Contains(out, hash) != listed {
+			t.Errorf("%s is named: %v, want %v", hash, !listed, listed)
+		}
+	}
+	if !strings.Contains(out, "3 uploaded files couldn't be restored") || !strings.Contains(out, "Uploaded by Pat Lee") || !strings.Contains(out, "Restart it now") {
+		t.Fatalf("the command said: %s", out)
+	}
+	s.restart()
+	r := s.call("GET", "/v1/blobs/"+bad, s.login("pat@x.org", "churchshow", "Broadcast"), nil)
+	expect(t, r, 200, "the file")
+	eq(t, string(r.Bytes), "live damaged!")
+}
+
+// A file that can't be written is named with the reason, and the others are restored.
+func TestRestoreGoesOnPastAFileItCantWrite(t *testing.T) {
+	s := setNew(t)
+	files := s.backedUp("a picture", "a video")
+	name := get(s.backups(), "files", 0, "name").(string)
+	s.stop()
+	for _, hash := range files {
+		s.remove(s.liveFile(hash))
+	}
+	unblock := blockFolder(t, filepath.Dir(s.liveFile(files[0])))
+	out := s.cli("", "restore", filepath.Join(s.dir, "backups", name))
+	if !strings.Contains(out, "1 uploaded file couldn't be restored") || !strings.Contains(out, files[0]) || !strings.Contains(out, "permission denied") {
+		t.Fatalf("the command said: %s", out)
+	}
+	s.holds(s.liveFile(files[1]), "a video")
+	unblock()
+	if out := s.cli("", "restore", filepath.Join(s.dir, "backups", name)); strings.Contains(out, "couldn't") {
+		t.Fatalf("the command said: %s", out)
+	}
+	s.holds(s.liveFile(files[0]), "a picture")
 }

@@ -316,37 +316,48 @@ func nightlyBackupDue(dir string) bool {
 }
 
 // StageRestore stages a backup to be restored at the next start. Works on a copy, never the
-// backup itself. The backup's files (its `blobs/` folder) are copied in now.
-func StageRestore(config *Config, backup string) error {
+// backup itself. The backup's files (its `blobs/` folder) are put in place now (restoreFiles). It
+// gives a line for each uploaded file the backup records that isn't good in the live data after
+// that, which doesn't stop the restore.
+func StageRestore(config *Config, backup string) (missing []string, err error) {
 	if info, err := os.Stat(backup); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("there's no backup at %s", backup)
+		return nil, fmt.Errorf("there's no backup at %s", backup)
 	}
 	if err := ensureDir(config.Data); err != nil {
-		return err
+		return nil, err
 	}
 	tmp := filepath.Join(config.Data, "restore.partial")
 	_ = os.Remove(tmp)
 	if err := copyFile(backup, tmp, false); err != nil {
-		return err
+		return nil, err
 	}
 	if err := dbPrepareRestore(tmp); err != nil {
 		_ = os.Remove(tmp)
-		return err
+		return nil, err
 	}
-	if b := filepath.Join(filepath.Dir(backup), "blobs"); isDir(b) {
-		if err := copyMissing(b, filepath.Join(config.Data, "blobs")); err != nil {
-			return err
+	files, err := dbStoredFiles(tmp)
+	if err != nil {
+		_ = os.Remove(tmp)
+		return nil, err
+	}
+	from, live := &Blobs{root: filepath.Join(filepath.Dir(backup), "blobs")}, &Blobs{root: filepath.Join(config.Data, "blobs")}
+	failed := restoreFiles(from, live, files)
+	var review fileReview
+	for _, f := range files {
+		if failed[f.hash] != nil {
+			review.lost = append(review.lost, TroubledFile{Hash: f.hash, Size: f.size})
 		}
 	}
-	if err := os.Rename(tmp, filepath.Join(config.Data, "restore.sqlite")); err != nil {
-		return err
+	if len(failed) > 0 {
+		nameFiles(tmp, review)
 	}
-	return syncDir(config.Data)
-}
-
-func isDir(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && info.IsDir()
+	for _, f := range review.lost {
+		missing = append(missing, fileWords(f)+", "+string(f.Hash)+": "+failed[f.Hash].Error())
+	}
+	if err := os.Rename(tmp, filepath.Join(config.Data, "restore.sqlite")); err != nil {
+		return nil, err
+	}
+	return missing, syncDir(config.Data)
 }
 
 // applyPendingRestore puts a staged restore in place, keeping today's app releases; the old
