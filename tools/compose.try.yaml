@@ -1,0 +1,9 @@
+# Only for tools/try-compose.sh: a free port on this computer instead of 80 and 443, which another
+# program may be using, and no question to GitHub.
+services:
+  sync:
+    environment:
+      SYNC_UPDATE_CHECK: "0"
+  caddy:
+    ports: !override
+      - "127.0.0.1::443"

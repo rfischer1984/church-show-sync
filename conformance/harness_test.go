@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,7 +59,25 @@ type T struct {
 	addr  string
 	extra []string
 	cmd   *exec.Cmd
-	log   *bytes.Buffer
+	log   *logText
+}
+
+// logText is what a server has logged so far. It can be read while the server runs.
+type logText struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logText) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logText) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func freePort(t *testing.T) string {
@@ -101,13 +120,16 @@ func (s *T) env() []string {
 		"SYNC_TRUSTED_PROXIES=",
 		"SYNC_RELEASE_KEYS=",
 		"SYNC_BEHIND_CLOUDFLARE=",
+		// No test may reach GitHub: the check is off, and its address answers nothing.
+		"SYNC_UPDATE_CHECK=0",
+		"SYNC_UPDATE_URL=http://127.0.0.1:1/",
 	)
 	return append(env, s.extra...)
 }
 
 func (s *T) start() {
 	s.addr = freePort(s.t)
-	s.log = &bytes.Buffer{}
+	s.log = &logText{}
 	s.cmd = exec.Command(serverBin, "serve")
 	s.cmd.Env = s.env()
 	s.cmd.Stdout, s.cmd.Stderr = s.log, s.log

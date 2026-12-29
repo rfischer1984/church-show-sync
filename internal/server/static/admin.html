@@ -76,6 +76,7 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .signin-card { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line-strong); border-radius: 16px; padding: 32px 28px; }
 .signin-card .logo { margin-bottom: 24px; }
 .signin-card h1 { font-size: 28px; }
+.signin-card .notice { margin: 18px 0; }
 
 /* Sidebar */
 .logo { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 22px; letter-spacing: -.02em; }
@@ -104,7 +105,12 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .warning { border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--err) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
 .warning .row { color: var(--err); }
 .warning p + p { margin-top: 4px; }
-.card > .warning { margin: 10px 0; }
+.card > .warning, .card > .notice { margin: 10px 0; }
+
+/* News that needs no hurry */
+.notice { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
+.notice .row { color: var(--accent2); }
+.notice p + p, .notice p + div { margin-top: 4px; }
 
 /* Dashboard banner */
 .banner { position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 14px; padding: 34px 40px 30px; font-size: 20px; line-height: 1.4; }
@@ -256,7 +262,7 @@ button.link { padding: 2px 0; border: 0; background: none; color: var(--accent2)
 button.link:hover:not(:disabled) { background: none; color: var(--accent-hover); }
 #backup-list td:last-child { text-align: right; }
 #troubled-files td { white-space: normal; }
-#troubled-files .who { overflow-wrap: anywhere; }
+#troubled-files .who, #safety-list .who { overflow-wrap: anywhere; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; background: var(--field); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 
 /* Sync Activity */
@@ -420,6 +426,34 @@ dialog p { margin: 6px 0; }
   </section>
 </main>
 
+<main class="signin" id="setup" hidden>
+  <section class="signin-card" aria-labelledby="setup-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="setup-title">Set up this server</h1>
+    <p class="who">This server has no accounts yet. Make the first admin account to start using it.</p>
+    <div class="notice">
+      <p class="row"><svg data-icon="alert"></svg><b>Expected your church's data here?</b></p>
+      <p>Stop and check your setup. Docker starts an empty server when the setup file is moved to a folder with another name. Move it back, or give the folder its old name, then start the server again.</p>
+    </div>
+    <form id="setup-form">
+      <label for="setup-name">Your name</label>
+      <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
+      <label for="setup-email">Email</label>
+      <input id="setup-email" type="email" autocomplete="username" required>
+      <label for="setup-password">Password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="setup-password-help">
+      <small class="help" id="setup-password-help">10 to 200 characters.</small>
+      <label for="setup-repeat">Password again</label>
+      <input id="setup-repeat" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <label for="setup-code">Setup Code</label>
+      <input class="secret" id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="setup-code-help">
+      <small class="help" id="setup-code-help">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</small>
+      <button class="primary wide" type="submit" id="setup-btn">Create Admin Account</button>
+    </form>
+    <div class="msg err" id="setup-msg" role="alert"></div>
+  </section>
+</main>
+
 <div id="shell" hidden>
   <header class="topbar">
     <button type="button" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="rail"><svg data-icon="menu"></svg></button>
@@ -479,6 +513,10 @@ dialog p { margin: 6px 0; }
       <div class="warning" id="email-flag" role="status" hidden>
         <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
         <p><a href="#settings/email">Open Email</a></p>
+      </div>
+      <div class="notice" id="version-flag" role="status" hidden>
+        <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+        <div id="version-flag-text"></div>
       </div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
@@ -860,6 +898,11 @@ dialog p { margin: 6px 0; }
         <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <div id="safety-copies" hidden>
+          <h3>Safety Copies</h3>
+          <p class="muted">Before a different server version first uses the database, the server copies it. The newest two are kept. They restore with the same command, and hold no uploaded files because those are already in place.</p>
+          <ul id="safety-list"></ul>
+        </div>
         <h3 id="copy-title">Second Copy</h3>
         <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
         <div class="warning" id="copy-warning" role="status" hidden>
@@ -979,12 +1022,22 @@ dialog p { margin: 6px 0; }
         </fieldset>
         <div class="msg" id="cleanup-msg" role="status"></div>
       </article>
-      <article class="card">
-        <h2>Server</h2>
-        <dl class="facts">
-          <div><dt>Address</dt><dd id="settings-address"></dd></div>
-          <div><dt>Version</dt><dd data-version="plain"></dd></div>
-        </dl>
+      <article class="card" aria-labelledby="version-title">
+        <h2 id="version-title">Server</h2>
+        <div class="notice" id="version-notice" role="status" hidden>
+          <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+          <div id="version-notice-text"></div>
+        </div>
+        <dl class="facts" id="version-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="version-fields" aria-labelledby="version-title">
+          <div class="setting">
+            <label class="check"><input id="set-update-check" type="checkbox" aria-describedby="set-update-check-help set-update-check-source"> Check for new server versions</label>
+            <small class="help" id="set-update-check-help">Once a day, the server asks GitHub for the newest version. It sends nothing about your church, but GitHub sees the server's internet address. The server never updates itself.</small>
+            <div class="source" id="set-update-check-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="version-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="version-msg" role="status"></div>
       </article>
     </section>
   </main>
@@ -1788,6 +1841,31 @@ function resetSpace() {
         show(box, '');
 }
 
+// ---- web/admin/server-version.ts
+// The notice that a newer server version is out: on the Dashboard and in the Server card.
+/** Fills one notice, or hides it when there's nothing newer. */
+function showNotice(box, info) {
+    const newer = info.newer;
+    $(box).hidden = !newer;
+    $(box + '-text').replaceChildren(...newer ? [
+        h('p', { text: 'Version ' + newer.version + ' is out. This server runs ' + info.running + '.' }),
+        // noreferrer: GitHub isn't told this server's address.
+        h('p', {}, h('a', { text: 'See what changed', attrs: { href: newer.link, target: '_blank', rel: 'noopener noreferrer' } })),
+    ] : []);
+}
+function showVersionOnDashboard(info) {
+    showNotice('version-flag', info);
+}
+function showVersionInSettings(info) {
+    showNotice('version-notice', info);
+    $('version-facts').replaceChildren(fact('Address', location.host), fact('Version', info.running), fact('Last check that worked', info.last_worked ? when(info.last_worked) : 'None yet'));
+}
+function resetServerVersion() {
+    $('version-flag').hidden = true;
+    $('version-notice').hidden = true;
+    $('version-facts').replaceChildren();
+}
+
 // ---- web/admin/dashboard.ts
 // The Dashboard: the server's status and counts from its own data.
 const dashSay = messenger($('dash-msg'));
@@ -1810,7 +1888,7 @@ async function loadHealth() {
     status.textContent = online ? 'Online' : 'Can\'t reach the server';
     $('server-address').textContent = location.host;
     for (const box of document.querySelectorAll('[data-version]')) {
-        box.textContent = !version ? '' : box.dataset.version === 'plain' ? version : 'Version ' + version;
+        box.textContent = version && 'Version ' + version;
     }
 }
 function stat(name, value, note = '') {
@@ -1855,6 +1933,11 @@ async function loadEmailWarning(current) {
     if (current())
         $('email-flag').hidden = !info.failure;
 }
+async function loadServerVersion(current) {
+    const info = await api('GET', '/v1/admin/server-version');
+    if (current())
+        showVersionOnDashboard(info);
+}
 onReleases(list => {
     const apps = new Set(list.map(r => r.app)).size;
     stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -1864,6 +1947,7 @@ function showDashboard() {
     void load(dashSay, loadCounts);
     void load(dashSay, loadBackupWarning);
     void load(dashSay, loadEmailWarning);
+    void load(dashSay, loadServerVersion);
     void loadReleases();
 }
 function resetDashboard() {
@@ -1874,6 +1958,7 @@ function resetDashboard() {
     $('copy-flag').hidden = true;
     $('email-flag').hidden = true;
     resetSpace();
+    resetServerVersion();
     dashSay('');
 }
 
@@ -3076,6 +3161,7 @@ const settingCards = [
         { key: 'activity_days', input: 'set-activity' },
         { key: 'device_days', input: 'set-devices' },
     ]),
+    card('version', [{ key: 'update_check', input: 'set-update-check', onOff: true }]),
 ];
 /** The values the page last loaded, to tell what the admin changed. */
 let loadedSettings = {};
@@ -3085,6 +3171,8 @@ function fieldValue(field) {
     if (size?.none && $(size.none).checked)
         return 0;
     const box = $(field.input);
+    if (field.onOff)
+        return box.checked ? 1 : 0;
     const n = box.value.trim() === '' ? NaN : Number(box.value);
     const unit = size ? Number($(size.unit).value) : 1;
     return Number.isInteger(n) ? n * unit : NaN;
@@ -3121,7 +3209,10 @@ function showField(field, info, c) {
             $(size.none).checked = info.no_limit && info.value === 0;
         ticked = showNoLimit(size, box);
     }
-    box.value = ticked ? '' : String(shown);
+    if (field.onOff)
+        box.checked = info.value === 1;
+    else
+        box.value = ticked ? '' : String(shown);
     loadedSettings[field.key] = info.value;
     const source = $(field.input + '-source');
     if (info.source === 'saved') {
@@ -3145,6 +3236,8 @@ function showBackups(info) {
     const status = info.status.main;
     const working = status.last_good ? h('span', { className: 'green', text: 'Working' }) : 'No backup made yet';
     $('backup-facts').replaceChildren(fact('Status', status.failure ? h('span', { className: 'red', text: 'Failing' }) : working), fact('Last good backup', lastGood(status, info.files.length > 0)), fact('Last weekly check', info.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'), fact('Backup folder', info.folder));
+    $('safety-copies').hidden = !info.safety_copies.length;
+    $('safety-list').replaceChildren(...info.safety_copies.map(copy => h('li', {}, when(copy.created) + ', from ' + (copy.from === 'unknown' ? 'an older version' : copy.from) + ' to ' + copy.to + ' (' + bytes(copy.size) + ')', h('div', { className: 'who', text: copy.path }))));
     $('backup-warning').hidden = !status.failure;
     $('backup-warning-since').textContent = failingWords(status);
     $('backup-warning-reason').textContent = failureReason(status);
@@ -3203,13 +3296,13 @@ function showSettingsPage(page, touched) {
     }
     showStorage(page);
     showBackups(page.backups);
+    showVersionInSettings(page.server_version);
 }
 /** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
 function showSettings(path) {
     const user = me();
     $('settings-name').textContent = user?.name ?? '';
     $('settings-email').textContent = user?.email ?? '';
-    $('settings-address').textContent = location.host;
     passwordSay('');
     for (const c of settingCards)
         c.say('');
@@ -3244,6 +3337,8 @@ function resetSettings() {
     $('storage-use').replaceChildren();
     $('backup-facts').replaceChildren();
     $('backup-list').replaceChildren();
+    $('safety-copies').hidden = true;
+    $('safety-list').replaceChildren();
     $('backup-warning').hidden = true;
     $('files-warning').hidden = true;
     $('troubled-files').replaceChildren();
@@ -3362,6 +3457,69 @@ $('password-form').addEventListener('submit', async (event) => {
         button.disabled = false;
     }
 });
+
+// ---- web/admin/setup.ts
+// Making the first admin, shown instead of sign-in while the server has no accounts.
+/** Shows the setup form when the server has no accounts. False when it has, or didn't answer. */
+async function showSetupIfNeeded() {
+    try {
+        if (!(await api('GET', '/v1/setup')).needed)
+            return false;
+    }
+    catch {
+        return false;
+    }
+    document.title = 'Set Up · Church Show Sync';
+    $('signin').hidden = true;
+    $('setup').hidden = false;
+    return true;
+}
+function hideSetup() {
+    $('setup').hidden = true;
+    $('setup-form').reset();
+    $('setup-msg').textContent = '';
+}
+/** `done` runs once the new admin is signed in, `closed` when someone else made an account first. */
+function setUpSetup(done, closed) {
+    $('setup-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const password = $('setup-password');
+        const repeat = $('setup-repeat');
+        const code = $('setup-code');
+        const message = $('setup-msg');
+        message.textContent = '';
+        if (password.value !== repeat.value) {
+            message.textContent = 'The passwords don\'t match. Type the same password in both boxes.';
+            repeat.focus();
+            return;
+        }
+        const button = $('setup-btn');
+        button.disabled = true;
+        try {
+            const result = await api('POST', '/v1/setup', {
+                name: $('setup-name').value,
+                email: $('setup-email').value,
+                password: password.value,
+                code: code.value,
+            });
+            keepToken(result.token);
+            await done();
+        }
+        catch (e) {
+            if (e instanceof ApiError && e.status === 409) {
+                closed(errorText(e));
+            }
+            else {
+                message.textContent = errorText(e);
+                if (e instanceof ApiError && e.status === 403)
+                    code.focus();
+            }
+        }
+        finally {
+            button.disabled = false;
+        }
+    });
+}
 
 // ---- web/admin/shows.ts
 // The Shows page: Church Show's services in Team Libraries as cards (Upcoming, Past, No date),
@@ -4048,11 +4206,17 @@ function showSignedOut() {
     setMenu(false);
     document.title = 'Sign In · Church Show Sync';
     $('shell').hidden = true;
+    hideSetup();
     $('signin').hidden = false;
 }
-async function start() {
+/** Shows setup when the server has no accounts yet, and sign-in otherwise. */
+async function showSetupOrSignIn() {
+    if (!(await showSetupIfNeeded()))
+        showSignedOut();
+}
+async function start(moveFocus = false) {
     if (!sessionToken())
-        return showSignedOut();
+        return showSetupOrSignIn();
     try {
         const current = await api('GET', '/v1/me');
         if (!current.user.admin) {
@@ -4064,12 +4228,14 @@ async function start() {
         keepMe(current.user, current.device_id);
         $('who').textContent = current.user.name + ' (' + current.user.email + ')';
         $('signin').hidden = true;
+        hideSetup();
         $('shell').hidden = false;
         signedIn = true;
-        route(false);
+        route(moveFocus);
     }
     catch {
         showSignedOut();
+        await showSetupIfNeeded();
     }
 }
 $('signin-form').addEventListener('submit', async (event) => {
@@ -4101,6 +4267,10 @@ for (const button of document.querySelectorAll('[data-sign-out]')) {
     button.addEventListener('click', () => void signOut());
 }
 onSignedOut(showSignedOut);
+setUpSetup(() => start(true), message => {
+    showSignedOut();
+    $('signin-msg').textContent = message;
+});
 fillIcons(document);
 setUpDialog();
 $('dash-publish').append(dropZone('dash'));

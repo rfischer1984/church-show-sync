@@ -18,6 +18,10 @@ export interface Login {
   user: User;
 }
 
+export interface SetupNeeded {
+  needed: boolean;
+}
+
 export interface Health {
   ok: boolean;
   version: string;
@@ -248,7 +252,7 @@ export interface ActivityPage {
   next_before?: number;
 }
 
-export type SettingKey = 'quota_mb' | 'max_upload_mb' | 'backup_keep' | 'service_mode_hours' | 'stale_days' | 'activity_days' | 'device_days';
+export type SettingKey = 'quota_mb' | 'max_upload_mb' | 'backup_keep' | 'service_mode_hours' | 'stale_days' | 'activity_days' | 'device_days' | 'update_check';
 
 /** One setting on the Settings page. `setup` is its value without one saved here. */
 export interface SettingInfo {
@@ -324,6 +328,18 @@ export interface BackupsInfo {
   second_copy: SecondCopy;
   /** The places whose disk is too full for the next backup. */
   low_space: { main: SpaceWarning | null; second_copy: SpaceWarning | null };
+  /** Newest first. They aren't Backups: they hold only the database. */
+  safety_copies: SafetyCopy[];
+}
+
+/** The database as it was before a different server version first used it. */
+export interface SafetyCopy {
+  path: string;
+  size: number;
+  created: number;
+  /** The version before, "unknown" when it didn't record itself. */
+  from: string;
+  to: string;
 }
 
 /** A disk with less free than the next backup needs, in bytes. */
@@ -354,6 +370,16 @@ export interface SettingsPage {
   settings: Record<SettingKey, SettingInfo>;
   storage: { used: number; largest: number; accounts: number };
   backups: BackupsInfo;
+  server_version: ServerVersionInfo;
+}
+
+/** The running server version and what the last check that worked found. */
+export interface ServerVersionInfo {
+  running: string;
+  /** Whether the server looks for newer versions. */
+  on: boolean;
+  last_worked?: number;
+  newer: { version: string; link: string } | null;
 }
 
 /** The email settings. The password is never sent to the page. */

@@ -28,22 +28,61 @@ func accountsCreateUser(c *Conn, email, name, passwordHash string, admin bool) (
 		if exists {
 			return fmt.Errorf("%s already has an account", email)
 		}
-		id := NewID()
-		t := now()
-		if _, err := c.Exec("INSERT INTO users(id, email, name, password, admin, created) VALUES(?1,?2,?3,?4,?5,?6)", id, email, name, passwordHash, sqlBool(admin), t); err != nil {
-			return err
-		}
-		space := NewID()
-		if _, err := c.Exec("INSERT INTO spaces(id, name, kind, owner_id, created) VALUES(?1, 'Personal', 'personal', ?2, ?3)", space, id, t); err != nil {
-			return err
-		}
-		if _, err := c.Exec("INSERT INTO members(space_id, user_id, role) VALUES(?1, ?2, 'owner')", space, id); err != nil {
-			return err
-		}
-		u = User{ID: id, Email: email, Name: name, Admin: admin}
-		return nil
+		var err error
+		u, err = accountsInsertUser(c, email, name, passwordHash, admin)
+		return err
 	})
 	return u, err
+}
+
+// accountsInsertUser writes a user and their personal space, inside the caller's transaction.
+func accountsInsertUser(c *Conn, email, name, passwordHash string, admin bool) (User, error) {
+	id := NewID()
+	t := now()
+	if _, err := c.Exec("INSERT INTO users(id, email, name, password, admin, created) VALUES(?1,?2,?3,?4,?5,?6)", id, email, name, passwordHash, sqlBool(admin), t); err != nil {
+		return User{}, err
+	}
+	space := NewID()
+	if _, err := c.Exec("INSERT INTO spaces(id, name, kind, owner_id, created) VALUES(?1, 'Personal', 'personal', ?2, ?3)", space, id, t); err != nil {
+		return User{}, err
+	}
+	if _, err := c.Exec("INSERT INTO members(space_id, user_id, role) VALUES(?1, ?2, 'owner')", space, id); err != nil {
+		return User{}, err
+	}
+	return User{ID: id, Email: email, Name: name, Admin: admin}, nil
+}
+
+// accountsAny is whether there's any account at all. One that's turned off counts.
+func accountsAny(c *Conn) (bool, error) {
+	var any bool
+	err := c.QueryRow("SELECT EXISTS(SELECT 1 FROM users)").Scan(&any)
+	return any, err
+}
+
+// accountsCreateFirstAdmin adds the first account, an admin, signed in on the admin page. nil
+// when there's already an account: looking and adding are one transaction, so neither another
+// request nor the `user add` command can get in between.
+func accountsCreateFirstAdmin(c *Conn, email, name, passwordHash, tokenHash string) (*LoginResponse, error) {
+	var made *LoginResponse
+	err := c.Tx(true, func() error {
+		if any, err := accountsAny(c); err != nil || any {
+			return err
+		}
+		u, err := accountsInsertUser(c, email, name, passwordHash, true)
+		if err != nil {
+			return err
+		}
+		device, err := accountsCreateDevice(c, u.ID, "suite-admin", "Admin page", tokenHash)
+		if err != nil {
+			return err
+		}
+		made = &LoginResponse{DeviceID: device, User: u}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return made, nil
 }
 
 func accountsUsers(c *Conn) ([]User, error) {

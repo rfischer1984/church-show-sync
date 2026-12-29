@@ -1,7 +1,9 @@
-# Church Show Sync with HTTPS. Set SYNC_DOMAIN in .env first (see README.md).
+# Church Show Sync with HTTPS. Set SYNC_DOMAIN in .env first:
+# https://github.com/rfischer1984/church-show-sync#set-it-up-with-docker
 services:
   sync:
-    build: .
+    # SYNC_VERSION in .env keeps the server on one version, such as 0.25.0a.
+    image: ghcr.io/rfischer1984/church-show-sync:${SYNC_VERSION:-latest}
     restart: unless-stopped
     environment:
       # Caddy's address ranges below, so sign-in limits go by each visitor's own address.

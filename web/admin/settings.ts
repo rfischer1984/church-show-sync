@@ -8,6 +8,7 @@ import { openDialog } from './dialog.js';
 import { resetEmail, showEmail } from './email.js';
 import { bytes, count, when } from './format.js';
 import { resetSecondCopy, showSecondCopy } from './second-copy.js';
+import { showVersionInSettings } from './server-version.js';
 import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
 import type { BackupFile, BackupMade, BackupsInfo, SettingInfo, SettingKey, SettingsPage, TroubledFile } from './types.js';
 
@@ -28,6 +29,8 @@ interface SettingField {
   key: SettingKey;
   input: string;
   size?: SizeControls;
+  /** The input is a tick box: 1 is on, 0 is off. */
+  onOff?: true;
 }
 
 /** One card: its controls, Save button and message area. */
@@ -58,6 +61,7 @@ const settingCards: SettingCard[] = [
     { key: 'activity_days', input: 'set-activity' },
     { key: 'device_days', input: 'set-devices' },
   ]),
+  card('version', [{ key: 'update_check', input: 'set-update-check', onOff: true }]),
 ];
 
 /** The values the page last loaded, to tell what the admin changed. */
@@ -68,6 +72,7 @@ function fieldValue(field: SettingField): number {
   const size = field.size;
   if (size?.none && $<HTMLInputElement>(size.none).checked) return 0;
   const box = $<HTMLInputElement>(field.input);
+  if (field.onOff) return box.checked ? 1 : 0;
   const n = box.value.trim() === '' ? NaN : Number(box.value);
   const unit = size ? Number($<HTMLSelectElement>(size.unit).value) : 1;
   return Number.isInteger(n) ? n * unit : NaN;
@@ -106,7 +111,8 @@ function showField(field: SettingField, info: SettingInfo, c: SettingCard): void
     if (size.none) $<HTMLInputElement>(size.none).checked = info.no_limit && info.value === 0;
     ticked = showNoLimit(size, box);
   }
-  box.value = ticked ? '' : String(shown);
+  if (field.onOff) box.checked = info.value === 1;
+  else box.value = ticked ? '' : String(shown);
   loadedSettings[field.key] = info.value;
 
   const source = $(field.input + '-source');
@@ -140,6 +146,10 @@ function showBackups(info: BackupsInfo): void {
     fact('Last weekly check', info.checking ? 'Checking now' : status.last_check ? when(status.last_check) : 'None yet'),
     fact('Backup folder', info.folder),
   );
+  $('safety-copies').hidden = !info.safety_copies.length;
+  $('safety-list').replaceChildren(...info.safety_copies.map(copy => h('li', {},
+    when(copy.created) + ', from ' + (copy.from === 'unknown' ? 'an older version' : copy.from) + ' to ' + copy.to + ' (' + bytes(copy.size) + ')',
+    h('div', { className: 'who', text: copy.path }))));
   $('backup-warning').hidden = !status.failure;
   $('backup-warning-since').textContent = failingWords(status);
   $('backup-warning-reason').textContent = failureReason(status);
@@ -201,6 +211,7 @@ function showSettingsPage(page: SettingsPage, touched?: SettingCard): void {
   }
   showStorage(page);
   showBackups(page.backups);
+  showVersionInSettings(page.server_version);
 }
 
 /** Shows the page; the addresses #settings/backups and #settings/email go to their cards. */
@@ -208,7 +219,6 @@ export function showSettings(path: string[]): void {
   const user = me();
   $('settings-name').textContent = user?.name ?? '';
   $('settings-email').textContent = user?.email ?? '';
-  $('settings-address').textContent = location.host;
   passwordSay('');
   for (const c of settingCards) c.say('');
   showEmail();
@@ -240,6 +250,8 @@ export function resetSettings(): void {
   $('storage-use').replaceChildren();
   $('backup-facts').replaceChildren();
   $('backup-list').replaceChildren();
+  $('safety-copies').hidden = true;
+  $('safety-list').replaceChildren();
   $('backup-warning').hidden = true;
   $('files-warning').hidden = true;
   $('troubled-files').replaceChildren();

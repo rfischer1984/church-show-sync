@@ -35,6 +35,34 @@
   </section>
 </main>
 
+<main class="signin" id="setup" hidden>
+  <section class="signin-card" aria-labelledby="setup-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="setup-title">Set up this server</h1>
+    <p class="who">This server has no accounts yet. Make the first admin account to start using it.</p>
+    <div class="notice">
+      <p class="row"><svg data-icon="alert"></svg><b>Expected your church's data here?</b></p>
+      <p>Stop and check your setup. Docker starts an empty server when the setup file is moved to a folder with another name. Move it back, or give the folder its old name, then start the server again.</p>
+    </div>
+    <form id="setup-form">
+      <label for="setup-name">Your name</label>
+      <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
+      <label for="setup-email">Email</label>
+      <input id="setup-email" type="email" autocomplete="username" required>
+      <label for="setup-password">Password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="setup-password-help">
+      <small class="help" id="setup-password-help">10 to 200 characters.</small>
+      <label for="setup-repeat">Password again</label>
+      <input id="setup-repeat" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <label for="setup-code">Setup Code</label>
+      <input class="secret" id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="setup-code-help">
+      <small class="help" id="setup-code-help">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</small>
+      <button class="primary wide" type="submit" id="setup-btn">Create Admin Account</button>
+    </form>
+    <div class="msg err" id="setup-msg" role="alert"></div>
+  </section>
+</main>
+
 <div id="shell" hidden>
   <header class="topbar">
     <button type="button" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="rail"><svg data-icon="menu"></svg></button>
@@ -94,6 +122,10 @@
       <div class="warning" id="email-flag" role="status" hidden>
         <p class="row"><svg data-icon="alert"></svg><b>An email couldn't be sent</b></p>
         <p><a href="#settings/email">Open Email</a></p>
+      </div>
+      <div class="notice" id="version-flag" role="status" hidden>
+        <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+        <div id="version-flag-text"></div>
       </div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
@@ -471,6 +503,11 @@
         <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
         <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <div id="safety-copies" hidden>
+          <h3>Safety Copies</h3>
+          <p class="muted">Before a different server version first uses the database, the server copies it. The newest two are kept. They restore with the same command, and hold no uploaded files because those are already in place.</p>
+          <ul id="safety-list"></ul>
+        </div>
         <h3 id="copy-title">Second Copy</h3>
         <p class="muted">The server can keep the same backups in another folder. Use a folder on a different disk, such as a USB or network drive, so one dead disk doesn't lose everything.</p>
         <div class="warning" id="copy-warning" role="status" hidden>
@@ -590,12 +627,22 @@
         </fieldset>
         <div class="msg" id="cleanup-msg" role="status"></div>
       </article>
-      <article class="card">
-        <h2>Server</h2>
-        <dl class="facts">
-          <div><dt>Address</dt><dd id="settings-address"></dd></div>
-          <div><dt>Version</dt><dd data-version="plain"></dd></div>
-        </dl>
+      <article class="card" aria-labelledby="version-title">
+        <h2 id="version-title">Server</h2>
+        <div class="notice" id="version-notice" role="status" hidden>
+          <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
+          <div id="version-notice-text"></div>
+        </div>
+        <dl class="facts" id="version-facts"></dl>
+        <fieldset class="team-fields setting-fields" id="version-fields" aria-labelledby="version-title">
+          <div class="setting">
+            <label class="check"><input id="set-update-check" type="checkbox" aria-describedby="set-update-check-help set-update-check-source"> Check for new server versions</label>
+            <small class="help" id="set-update-check-help">Once a day, the server asks GitHub for the newest version. It sends nothing about your church, but GitHub sees the server's internet address. The server never updates itself.</small>
+            <div class="source" id="set-update-check-source"></div>
+          </div>
+          <div><button class="primary" type="button" id="version-save" disabled>Save</button></div>
+        </fieldset>
+        <div class="msg" id="version-msg" role="status"></div>
       </article>
     </section>
   </main>

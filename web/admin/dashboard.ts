@@ -6,7 +6,8 @@ import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
 import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
 import { resetSpace, showSpaceOnDashboard } from './disk-space.js';
-import type { Account, AdminDevices, BackupsInfo, EmailInfo, Health, Teams } from './types.js';
+import { resetServerVersion, showVersionOnDashboard } from './server-version.js';
+import type { Account, AdminDevices, BackupsInfo, EmailInfo, Health, ServerVersionInfo, Teams } from './types.js';
 
 const dashSay = messenger($('dash-msg'));
 
@@ -28,7 +29,7 @@ export async function loadHealth(): Promise<void> {
   status.textContent = online ? 'Online' : 'Can\'t reach the server';
   $('server-address').textContent = location.host;
   for (const box of document.querySelectorAll<HTMLElement>('[data-version]')) {
-    box.textContent = !version ? '' : box.dataset.version === 'plain' ? version : 'Version ' + version;
+    box.textContent = version && 'Version ' + version;
   }
 }
 
@@ -75,6 +76,11 @@ async function loadEmailWarning(current: Current): Promise<void> {
   if (current()) $('email-flag').hidden = !info.failure;
 }
 
+async function loadServerVersion(current: Current): Promise<void> {
+  const info = await api<ServerVersionInfo>('GET', '/v1/admin/server-version');
+  if (current()) showVersionOnDashboard(info);
+}
+
 onReleases(list => {
   const apps = new Set(list.map(r => r.app)).size;
   stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
@@ -85,6 +91,7 @@ export function showDashboard(): void {
   void load(dashSay, loadCounts);
   void load(dashSay, loadBackupWarning);
   void load(dashSay, loadEmailWarning);
+  void load(dashSay, loadServerVersion);
   void loadReleases();
 }
 
@@ -95,5 +102,6 @@ export function resetDashboard(): void {
   $('copy-flag').hidden = true;
   $('email-flag').hidden = true;
   resetSpace();
+  resetServerVersion();
   dashSay('');
 }
