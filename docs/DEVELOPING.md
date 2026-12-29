@@ -16,9 +16,9 @@ The server has two direct dependencies: a SQLite driver written in Go, and Go's 
 
 ## The Rust server
 
-The first version of this server was written in Rust, and it's no longer used. The Go version was written to give the same answers. Many comments mention "the Rust server", `serde_json` or a Rust function to explain a rule that may look odd, such as how a number is written.
+The first version of this server was written in Rust and is no longer used. The Go version was written to return the same responses. Many comments mention "the Rust server", `serde_json` or a Rust function to explain an odd-looking rule, such as how a number is written.
 
-Those rules still matter. Church Show is written in Rust and reads these answers, and stored items are compared by their exact text.
+Keep following those rules. Church Show is written in Rust and parses these responses, and stored items are compared by their exact text.
 
 The database also has tables whose names start with `planner_`. Some hold team templates. The others belong to a separate web app and are unused here.
 
@@ -26,7 +26,7 @@ The database also has tables whose names start with `planner_`. Some hold team t
 
 Churches don't update every computer on the same day. A new server has to work with older copies of Church Show, and with a database that an older server made.
 
-- Don't rename or remove a route or a field in an answer. You can add new ones.
+- Don't rename or remove a route or a response field. You can add new ones.
 - Don't edit an existing database migration. Add a new one.
 - Keep the version before able to use the data, so a church can go back. If a change can't, say so at the top of its changelog entry.
 - Don't change how items are written as JSON (`serde.go`). A small difference makes unchanged items look changed on every computer.
@@ -34,7 +34,7 @@ Churches don't update every computer on the same day. A new server has to work w
 
 ## Signals
 
-A computer can ask to be told when there's something new (`GET /v1/wait`, in `internal/server/signals.go`). If you add a route that saves something other computers show, call one of the `signal` functions there after saving. If it can sign a computer out, call `mayHaveSignedOut`. A missed signal isn't lost work, because computers also check on their own.
+A computer can ask to be told when there's something new (`GET /v1/wait`, in `internal/server/signals.go`). If you add a route that saves something other computers show, call one of the `signal` functions there after saving. If it can sign a computer out, call `mayHaveSignedOut`. A missed signal loses nothing, because computers also check on their own.
 
 ## Tests
 
@@ -57,4 +57,4 @@ A published version number is never used again for another image. To fix one, pu
 
 If you publish your own copy of the server, change the image name in `compose.yaml` and `publish.yml`, and both addresses at the top of `internal/server/update_check.go`.
 
-The `Dockerfile` pins its two base images by digest. Move them on when you update Go or prepare a version, with the digests from `docker buildx imagetools inspect <image>`.
+The `Dockerfile` pins its two base images by digest. Update them when you update Go or prepare a version, with the digests from `docker buildx imagetools inspect <image>`.

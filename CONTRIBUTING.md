@@ -1,6 +1,6 @@
 # Contributing
 
-You don't need to write code to help. A clear bug report or a correction to the setup guide is useful too.
+Bug reports, fixes to the setup guide and code are all welcome.
 
 ## Report a bug or suggest a change
 
@@ -10,11 +10,11 @@ Don't open an issue for a security problem. Follow [SECURITY.md](SECURITY.md).
 
 ## Send a change
 
-Open an issue before you start on anything larger than a small fix. The maintainer can then tell you whether it fits the project before you spend time on it.
+For anything larger than a small fix, open an issue first. The maintainer can tell you whether it fits the project before you spend time on it.
 
-1. Fork this repository on GitHub. A fork is your own copy.
-2. Make a branch in your fork.
-3. Make your change. Keep one pull request to one subject.
+1. Fork this repository.
+2. Create a branch in your fork.
+3. Make your change. Keep each pull request to one subject.
 4. Add a test when you change how the server behaves.
 5. Run the checks below.
 6. Add a line to the top section of `CHANGELOG.md` if people who run the server would notice the change.
@@ -41,7 +41,7 @@ go vet ./...
 go test ./...
 ```
 
-`gofmt` prints nothing when the formatting is right.
+`gofmt` lists the files that need formatting. No output means there are none.
 
 If you change the admin page in `web/admin`, you also need [Node.js](https://nodejs.org/). Build the page and commit the result:
 

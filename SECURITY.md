@@ -1,6 +1,6 @@
 # Security
 
-This server holds accounts and church files. Please report security problems privately so there's time to fix them before others learn about them.
+This server stores accounts and church files. Report security problems privately, so they can be fixed before they're public.
 
 ## Report a problem
 
@@ -9,8 +9,8 @@ Open this repository's Security tab and choose **Report a vulnerability**. Only 
 Include:
 
 - The version, from `https://<your address>/health`.
-- What someone could do with the problem.
-- The steps to make it happen.
+- What an attacker could do.
+- Steps to reproduce it.
 
 Test only on a server you run yourself. Don't include passwords or anyone's real data.
 

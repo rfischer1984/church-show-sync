@@ -1,35 +1,35 @@
 # Church Show Sync
 
-Church Show Sync is the server that connects your church's [Church Show](https://github.com/rfischer1984/church-show) computers. Build Sunday's service on a laptop at home, and it's on the tech booth computer when you arrive.
+Church Show Sync is the server that connects your church's [Church Show](https://github.com/rfischer1984/church-show) computers. It syncs libraries, services and media between them, so a service you build on a laptop at home is on the tech booth computer when you get to church.
 
-You run it yourself, so your songs, slides and accounts stay on a computer you control. Church Show works without a server. You only need this one to use Church Show on more than one computer.
+It's one Go program with a SQLite database, and you host it yourself. Church Show works on a single computer without it.
 
-This is alpha software. Keep backups, and test an update on a weekday.
+The server is in alpha. Keep backups, and install updates on a weekday so you have time to go back.
 
 ## What it does
 
-- Keeps each person's library the same on every computer they sign in to.
-- Holds Team Libraries, where several people work on the same services. It keeps earlier versions, comments and permissions.
-- Shares media folders between people.
-- Makes a new service each week from a team template.
+- Syncs each person's library to every computer they sign in to.
+- Hosts Team Libraries, where several people work on the same services, with version history, comments and permissions.
+- Shares media folders between accounts.
+- Creates each week's service from a team template.
 - Has an admin page at `/admin` for users, teams, computers, shows, backups and storage limits.
-- Backs up its database and files every night, checks each backup, and can keep a Second Copy on another drive.
-- Emails the admins if backups fail, when you set up a mail server.
-- Tells admins when a newer version of the server is out.
+- Backs up the database and uploaded files every night and checks each backup. It can keep a Second Copy on another drive.
+- Emails the admins when backups fail, if you set up a mail server.
+- Tells admins when a newer server version is out.
 
 ## Set it up with Docker
 
 You need:
 
-- A computer that stays on, with [Docker](https://docs.docker.com/get-started/get-docker/) and Docker Compose.
+- A computer that stays on, running [Docker](https://docs.docker.com/get-started/get-docker/) and Docker Compose.
 - A web address, such as `sync.example.org`, that points to that computer.
 - Ports 80 and 443 open from the internet to that computer.
 
 The server runs on Intel, AMD and ARM computers, including a 64-bit Raspberry Pi.
 
-Use a Linux computer if you can. On a Mac or Windows computer, Docker may show the server one address for every visitor. Then 50 wrong sign-ins from anyone can stop everyone from signing in for up to 15 minutes.
+Use Linux if you can. Docker on a Mac or Windows computer may give the server the same IP address for every visitor. The sign-in limit counts by address, so 50 wrong sign-ins from anyone can lock everyone out for up to 15 minutes.
 
-Church Show only connects over HTTPS. The setup includes [Caddy](https://caddyserver.com/), which gets and renews the certificate for you.
+Church Show only connects over HTTPS. `compose.yaml` includes [Caddy](https://caddyserver.com/), which gets and renews the certificate.
 
 1. Make a folder named `church-show-sync` and open a terminal in it.
 
@@ -61,9 +61,9 @@ Church Show only connects over HTTPS. The setup includes [Caddy](https://caddyse
 
 7. Add an account for each person under Users.
 
-Keep the folder and its name. Docker names the server's data after the folder, so a folder with another name starts an empty server. If you see the setup page when you expected your church's data, don't make an account. Check the folder first.
+Don't rename the folder. Docker Compose names the data volume after it, so a folder with another name starts an empty server. If you see the setup page when you expected your church's data, check the folder name before you make an account.
 
-You can also make the first admin with a command, which prints a password:
+You can also make the first admin from the command line. This prints a password:
 
 ```sh
 docker compose exec sync suite-sync user add pat@example.org "Pat Lee" --admin
@@ -79,11 +79,11 @@ If the server is behind Cloudflare, set `SYNC_BEHIND_CLOUDFLARE` to `1`. Cloudfl
 2. Type your address in Server address, starting with `https://`.
 3. Type your email and password, then sign in.
 
-Do the same on each computer.
+Repeat this on each computer.
 
 ## Back up and restore
 
-The server makes a backup every night and keeps the newest seven. If it makes extra ones on the same day, those are removed first. It lists a backup only when the database and every uploaded file are copied and checked. A failed one is tried again every hour, and the admin page shows why it failed. Once a week the server rereads every backed-up file to find damage.
+The server makes a backup every night and keeps the newest seven. When there are several from one day, it removes the extras first. A backup is listed only after the database and every uploaded file have been copied and checked. If one fails, the server retries every hour and the admin page shows the reason. Once a week the server rereads every backed-up file to find damage.
 
 Backups are stored next to the live data, so keep a Second Copy on another disk too.
 
@@ -113,7 +113,7 @@ A backup holds everyone's library and password hashes. Store it somewhere privat
 
 5. On the admin page, open Settings. Under Second Copy, type `/second-copy` and choose **Use This Folder**.
 
-The server puts a small marker file in the folder. If the drive isn't connected, the marker isn't there, so the server writes nothing and shows a warning. After you connect the drive again, run `docker compose restart sync`.
+The server puts a small marker file in the folder. When the drive isn't connected, the server doesn't find the marker, so it writes nothing and shows a warning. After you connect the drive again, run `docker compose restart sync`.
 
 ### Get an email when backups fail
 
@@ -154,14 +154,14 @@ Before a different version uses the database, the server makes a Safety Copy of 
 
 ### Update from 0.24.0a or older
 
-Those versions were built from this project's files. To change to the ready-made server and keep your data:
+Those versions were built from source. To switch to the published image and keep your data:
 
 1. Make a backup.
 2. Rename the old `compose.yaml` to `compose-old.yaml`, and keep the project's other files.
 3. Download the new [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) into **the same folder**. If you changed the old file, make the same changes in the new one.
 4. Run `docker compose pull`, and then `docker compose up -d`.
 
-To go back, delete the new `compose.yaml`, rename `compose-old.yaml` to `compose.yaml`, and run `docker compose up -d --build`. Nothing you saved is lost.
+To go back, delete the new `compose.yaml`, rename `compose-old.yaml` to `compose.yaml`, and run `docker compose up -d --build`. Your data stays in place.
 
 ### Stay on one version, or go back
 
@@ -175,7 +175,7 @@ SYNC_VERSION=0.25.0a
 
 To follow the newest version again, remove the line and update as above.
 
-You can go back one version unless the [changelog](CHANGELOG.md) says otherwise. Versions before 0.25.0a have no ready-made image.
+You can go back one version unless the [changelog](CHANGELOG.md) says otherwise. Versions before 0.25.0a have no published image.
 
 If the older version can't use the data, restore the Safety Copy. Everything saved since the update is then lost from the server. With the older version in `.env`:
 
@@ -219,12 +219,12 @@ suite-sync user disable pat@example.org
 suite-sync backup
 ```
 
-## Get help or help out
+## Help and contributing
 
 - [Open an issue](../../issues) to report a bug or suggest a change.
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) before you send a change.
-- Report a security problem privately. [SECURITY.md](SECURITY.md) says how.
-- Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
+- Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+- Follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

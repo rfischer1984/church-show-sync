@@ -1,8 +1,8 @@
 # Church Show Sync
 
-The language of the server that keeps a church's Church Show computers the same.
+The terms used in this project's code, documents and messages.
 
-## Language
+## Terms
 
 **Change**:
 An edit to something computers share through the server, such as a song, a presentation, a playlist, media or a team service.
