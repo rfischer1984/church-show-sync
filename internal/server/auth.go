@@ -113,7 +113,13 @@ func CheckNewPassword(pw string) error {
 // GeneratePassword is a readable random password for the admin tool to hand out.
 func GeneratePassword() string {
 	const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	b := make([]byte, 16)
+	s := randomText(chars, 16)
+	return s[0:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:16]
+}
+
+// randomText is n characters picked from chars, too random to guess.
+func randomText(chars string, n int) string {
+	b := make([]byte, n)
 	for i := range b {
 		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(chars))))
 		if err != nil {
@@ -121,8 +127,7 @@ func GeneratePassword() string {
 		}
 		b[i] = chars[n.Int64()]
 	}
-	s := string(b)
-	return s[0:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:16]
+	return string(b)
 }
 
 // newToken is a new device token. Only its hash is stored.
@@ -217,6 +222,21 @@ func NewLimiter() *Limiter {
 
 // Attempt counts an attempt. False when the address or the account is over its limit.
 func (l *Limiter) Attempt(ip, email string) bool {
+	return l.attempt(limit{"ip:" + ip, PerAddress}, limit{"acct:" + email, PerAccount})
+}
+
+// AttemptFrom counts an attempt that isn't for any account, so only the address has a limit.
+func (l *Limiter) AttemptFrom(ip string) bool {
+	return l.attempt(limit{"ip:" + ip, PerAddress})
+}
+
+// limit is how many recent attempts one key can have.
+type limit struct {
+	key string
+	max int
+}
+
+func (l *Limiter) attempt(limits ...limit) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w := l.window
@@ -244,11 +264,13 @@ func (l *Limiter) Attempt(ip, email string) bool {
 		}
 		return n
 	}
-	ipKey, acctKey := "ip:"+ip, "acct:"+email
-	if recent(ipKey) >= PerAddress || recent(acctKey) >= PerAccount {
-		return false
+	for _, lim := range limits {
+		if recent(lim.key) >= lim.max {
+			return false
+		}
 	}
-	for _, key := range []string{ipKey, acctKey} {
+	for _, lim := range limits {
+		key := lim.key
 		v, ok := l.hits[key]
 		if len(l.hits) >= maxKeys && !ok {
 			continue

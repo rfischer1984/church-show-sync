@@ -152,6 +152,15 @@ func newPassword(a *App, given *string) (string, *string, error) {
 	return hash, shown, nil
 }
 
+func checkEmail(email string) (string, error) {
+	email = normalizeEmail(email)
+	at := strings.IndexByte(email, '@')
+	if utf8.RuneCountInString(email) > EmailChars || at <= 0 || at == len(email)-1 || strings.IndexFunc(email, unicode.IsSpace) >= 0 {
+		return "", apiErr(http.StatusBadRequest, "Enter an email address like name@example.org.")
+	}
+	return email, nil
+}
+
 func addAccount(a *App, w http.ResponseWriter, r *http.Request) error {
 	s, err := session(a, r)
 	if err != nil {
@@ -164,10 +173,9 @@ func addAccount(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := requireAdmin(s); err != nil {
 		return err
 	}
-	email := normalizeEmail(req.Email)
-	at := strings.IndexByte(email, '@')
-	if utf8.RuneCountInString(email) > EmailChars || at <= 0 || at == len(email)-1 || strings.IndexFunc(email, unicode.IsSpace) >= 0 {
-		return apiErr(http.StatusBadRequest, "Enter an email address like name@example.org.")
+	email, err := checkEmail(req.Email)
+	if err != nil {
+		return err
 	}
 	name, err := checkName(req.Name)
 	if err != nil {

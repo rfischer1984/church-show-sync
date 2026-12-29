@@ -35,3 +35,7 @@ _Avoid_: Mirror, replica, offsite backup
 **Lost File**:
 An uploaded file the server should have, but that is gone or damaged in both the live data and every **Backup** folder.
 _Avoid_: Missing file, orphan
+
+**Setup Code**:
+A one-time code in the server's log that proves the person making the first admin account runs the server.
+_Avoid_: Token, PIN

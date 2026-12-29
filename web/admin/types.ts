@@ -18,6 +18,10 @@ export interface Login {
   user: User;
 }
 
+export interface SetupNeeded {
+  needed: boolean;
+}
+
 export interface Health {
   ok: boolean;
   version: string;

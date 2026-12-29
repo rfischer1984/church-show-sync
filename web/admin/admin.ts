@@ -11,6 +11,7 @@ import { checkServiceFlag, hideServiceMode, resetServiceMode, showServiceMode } 
 import { resetSharing } from './sharing.js';
 import { hideActivity, resetActivity, showActivity } from './sync-activity.js';
 import { resetSettings, showSettings } from './settings.js';
+import { hideSetup, setUpSetup, showSetupIfNeeded } from './setup.js';
 import { resetShows, showShows } from './shows.js';
 import { resetTeams, showTeams } from './teams.js';
 import { resetUsers, showUsers } from './users.js';
@@ -115,11 +116,17 @@ function showSignedOut(): void {
   setMenu(false);
   document.title = 'Sign In · Church Show Sync';
   $('shell').hidden = true;
+  hideSetup();
   $('signin').hidden = false;
 }
 
-async function start(): Promise<void> {
-  if (!sessionToken()) return showSignedOut();
+/** Shows setup when the server has no accounts yet, and sign-in otherwise. */
+async function showSetupOrSignIn(): Promise<void> {
+  if (!(await showSetupIfNeeded())) showSignedOut();
+}
+
+async function start(moveFocus = false): Promise<void> {
+  if (!sessionToken()) return showSetupOrSignIn();
   try {
     const current = await api<Me>('GET', '/v1/me');
     if (!current.user.admin) {
@@ -131,11 +138,13 @@ async function start(): Promise<void> {
     keepMe(current.user, current.device_id);
     $('who').textContent = current.user.name + ' (' + current.user.email + ')';
     $('signin').hidden = true;
+    hideSetup();
     $('shell').hidden = false;
     signedIn = true;
-    route(false);
+    route(moveFocus);
   } catch {
     showSignedOut();
+    await showSetupIfNeeded();
   }
 }
 
@@ -170,6 +179,10 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sign-ou
 }
 
 onSignedOut(showSignedOut);
+setUpSetup(() => start(true), message => {
+  showSignedOut();
+  $('signin-msg').textContent = message;
+});
 fillIcons(document);
 setUpDialog();
 $('dash-publish').append(dropZone('dash'));

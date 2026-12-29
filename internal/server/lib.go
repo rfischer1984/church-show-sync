@@ -265,6 +265,8 @@ type App struct {
 	Passwords *Passwords
 	Uploads   *UploadSlots
 	Signals   *Signals
+	// setupCode is this start's Setup Code, or empty when there were accounts (setup.go).
+	setupCode string
 	// serviceWatch notices Service Mode ending (signals.go).
 	serviceWatch serviceWatch
 	Config       *Config

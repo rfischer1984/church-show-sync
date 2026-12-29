@@ -76,6 +76,7 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .signin-card { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line-strong); border-radius: 16px; padding: 32px 28px; }
 .signin-card .logo { margin-bottom: 24px; }
 .signin-card h1 { font-size: 28px; }
+.signin-card .warning { margin: 18px 0; }
 
 /* Sidebar */
 .logo { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 22px; letter-spacing: -.02em; }
@@ -417,6 +418,34 @@ dialog p { margin: 6px 0; }
       <button class="primary wide" type="submit" id="signin-btn">Sign In</button>
     </form>
     <div class="msg err" id="signin-msg" role="alert"></div>
+  </section>
+</main>
+
+<main class="signin" id="setup" hidden>
+  <section class="signin-card" aria-labelledby="setup-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="setup-title">Set up this server</h1>
+    <p class="who">This server has no accounts yet. Make the first admin account to start using it.</p>
+    <div class="warning">
+      <p class="row"><svg data-icon="alert"></svg><b>Expected your church's data here?</b></p>
+      <p>Stop and check your setup. Docker starts an empty server when the setup file is moved to a folder with another name. Move it back, or give the folder its old name, then start the server again.</p>
+    </div>
+    <form id="setup-form">
+      <label for="setup-name">Your name</label>
+      <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
+      <label for="setup-email">Email</label>
+      <input id="setup-email" type="email" autocomplete="username" required>
+      <label for="setup-password">Password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="setup-password-help">
+      <small class="help" id="setup-password-help">10 to 200 characters.</small>
+      <label for="setup-repeat">Password again</label>
+      <input id="setup-repeat" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <label for="setup-code">Setup Code</label>
+      <input class="secret" id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="setup-code-help">
+      <small class="help" id="setup-code-help">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</small>
+      <button class="primary wide" type="submit" id="setup-btn">Create Admin Account</button>
+    </form>
+    <div class="msg err" id="setup-msg" role="alert"></div>
   </section>
 </main>
 
@@ -3363,6 +3392,69 @@ $('password-form').addEventListener('submit', async (event) => {
     }
 });
 
+// ---- web/admin/setup.ts
+// Making the first admin, shown instead of sign-in while the server has no accounts.
+/** Shows the setup form when the server has no accounts. False when it has, or didn't answer. */
+async function showSetupIfNeeded() {
+    try {
+        if (!(await api('GET', '/v1/setup')).needed)
+            return false;
+    }
+    catch {
+        return false;
+    }
+    document.title = 'Set Up · Church Show Sync';
+    $('signin').hidden = true;
+    $('setup').hidden = false;
+    return true;
+}
+function hideSetup() {
+    $('setup').hidden = true;
+    $('setup-form').reset();
+    $('setup-msg').textContent = '';
+}
+/** `done` runs once the new admin is signed in, `closed` when someone else made an account first. */
+function setUpSetup(done, closed) {
+    $('setup-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const password = $('setup-password');
+        const repeat = $('setup-repeat');
+        const code = $('setup-code');
+        const message = $('setup-msg');
+        message.textContent = '';
+        if (password.value !== repeat.value) {
+            message.textContent = 'The passwords don\'t match. Type the same password in both boxes.';
+            repeat.focus();
+            return;
+        }
+        const button = $('setup-btn');
+        button.disabled = true;
+        try {
+            const result = await api('POST', '/v1/setup', {
+                name: $('setup-name').value,
+                email: $('setup-email').value,
+                password: password.value,
+                code: code.value,
+            });
+            keepToken(result.token);
+            await done();
+        }
+        catch (e) {
+            if (e instanceof ApiError && e.status === 409) {
+                closed(errorText(e));
+            }
+            else {
+                message.textContent = errorText(e);
+                if (e instanceof ApiError && e.status === 403)
+                    code.focus();
+            }
+        }
+        finally {
+            button.disabled = false;
+        }
+    });
+}
+
 // ---- web/admin/shows.ts
 // The Shows page: Church Show's services in Team Libraries as cards (Upcoming, Past, No date),
 // and one show's page (#shows/{team}/{id}) with its version history and files. Read only.
@@ -4048,11 +4140,17 @@ function showSignedOut() {
     setMenu(false);
     document.title = 'Sign In · Church Show Sync';
     $('shell').hidden = true;
+    hideSetup();
     $('signin').hidden = false;
 }
-async function start() {
+/** Shows setup when the server has no accounts yet, and sign-in otherwise. */
+async function showSetupOrSignIn() {
+    if (!(await showSetupIfNeeded()))
+        showSignedOut();
+}
+async function start(moveFocus = false) {
     if (!sessionToken())
-        return showSignedOut();
+        return showSetupOrSignIn();
     try {
         const current = await api('GET', '/v1/me');
         if (!current.user.admin) {
@@ -4064,12 +4162,14 @@ async function start() {
         keepMe(current.user, current.device_id);
         $('who').textContent = current.user.name + ' (' + current.user.email + ')';
         $('signin').hidden = true;
+        hideSetup();
         $('shell').hidden = false;
         signedIn = true;
-        route(false);
+        route(moveFocus);
     }
     catch {
         showSignedOut();
+        await showSetupIfNeeded();
     }
 }
 $('signin-form').addEventListener('submit', async (event) => {
@@ -4101,6 +4201,10 @@ for (const button of document.querySelectorAll('[data-sign-out]')) {
     button.addEventListener('click', () => void signOut());
 }
 onSignedOut(showSignedOut);
+setUpSetup(() => start(true), message => {
+    showSignedOut();
+    $('signin-msg').textContent = message;
+});
 fillIcons(document);
 setUpDialog();
 $('dash-publish').append(dropZone('dash'));
