@@ -189,7 +189,7 @@ func TestTheCardSaysWhyLocalConnectionsDontWork(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.dir, "data", identityFile), []byte("damaged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	eq(t, get(s.saveLocal(M{"on": true}), "problem"), identityFile+" in the data folder is damaged. Remove it to make a new key. Each computer then asks to check the new Server Code.")
+	eq(t, get(s.saveLocal(M{"on": true}), "problem"), identityFile+" in the data folder is damaged. Remove it to make a new key. Computers that signed in on your network then have to remove the server in Church Show and add it again with the new Server Code.")
 }
 
 // ear hears a server's announcements, on this computer only.

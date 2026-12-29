@@ -333,7 +333,7 @@ func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) 
 	if s == nil {
 		return nil, apiErr(http.StatusUnauthorized, "This device was signed out. Sign in again.")
 	}
-	callerSignedIn(r)
+	callerSignedIn(r, s.User.ID)
 	return s, nil
 }
 

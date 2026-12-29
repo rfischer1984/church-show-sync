@@ -1,6 +1,7 @@
 package conformance
 
-// Somebody on the church's Wi-Fi without an account, who opens many Local Connections.
+// Somebody who opens many connections: on the church's Wi-Fi without an account, with one, and on the
+// ordinary listener.
 
 import (
 	"crypto/tls"
@@ -144,4 +145,78 @@ func TestAStrangersRequestHasToArriveInTime(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Everybody comes from one address again, and Pat keeps as many connections as Pat can.
+func TestOneAccountCantCrowdOutTheOthers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such limit")
+	}
+	t.Parallel()
+	address, on := localOn(t)
+	s := &T{t: t, dir: t.TempDir(), extra: on, openFiles: 256}
+	s.start()
+	t.Cleanup(s.stop)
+	s.user("pat@x.org")
+	s.user("sam@x.org")
+	local := s.overLocal(address, keyAt(t, address))
+	local.client.Transport.(*http.Transport).DisableKeepAlives = true
+	pat, sam := local.login("pat@x.org", "churchshow", "Mac"), local.login("sam@x.org", "churchshow", "Mac")
+	held := local.listen("Sam", sam).hold(50)
+	for range 200 {
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", address, &tls.Config{InsecureSkipVerify: true})
+		if err != nil {
+			continue
+		}
+		defer conn.Close()
+		fmt.Fprintf(conn, "GET /v1/server HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n\r\n", pat)
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, _ = conn.Read(make([]byte, 2000)) // answered, and kept open
+	}
+	for range 50 {
+		eq(t, local.call("GET", "/v1/me", sam, nil).Code, 200)
+	}
+	eq(t, local.call("GET", "/v1/me", pat, nil).Code, 200, "Pat too")
+	stillHeld(t, held, "Sam")
+}
+
+func TestUnfinishedRequestsCantHoldUpTheOrdinaryListener(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such limit")
+	}
+	t.Parallel()
+	address, on := localOn(t)
+	s := &T{t: t, dir: t.TempDir(), extra: on, openFiles: 256}
+	s.start()
+	t.Cleanup(s.stop)
+	s.user("a@x.org")
+	token := s.login("a@x.org", "churchshow", "Mac")
+	local := s.overLocal(address, keyAt(t, address))
+	held := s.listen("a computer", token).hold(45)
+	var last net.Conn
+	for i := range 300 {
+		conn, err := net.DialTimeout("tcp", s.addr, 2*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		// Nothing, half a request, or a whole one and then nothing.
+		_, _ = io.WriteString(conn, []string{"", "GET /health HTTP/1.1\r\nHost: x\r\n", "GET /health HTTP/1.1\r\nHost: x\r\n\r\n"}[i%3])
+		if i%3 == 1 {
+			last = conn
+		}
+	}
+	for range 20 {
+		eq(t, s.call("GET", "/v1/me", token, nil).Code, 200, "the ordinary listener")
+		eq(t, local.call("GET", "/v1/me", token, nil).Code, 200, "the local one")
+	}
+	if n := strings.Count(s.log.String(), "level=WARN"); n != 1 || strings.Contains(s.log.String(), "too many open files") {
+		t.Fatalf("%d warnings:\n%s", n, s.log)
+	}
+	// One that's left alone ends too, and a held request doesn't.
+	_ = last.SetReadDeadline(time.Now().Add(35 * time.Second))
+	if _, err := io.Copy(io.Discard, last); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("an unfinished request is still open")
+	}
+	stillHeld(t, held, "a computer")
 }

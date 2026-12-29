@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -377,7 +376,7 @@ func serve(config *server.Config) error {
 	if err := server.OfferSetup(a); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: server.Router(a), ErrorLog: nil}
+	srv := server.WebServer(a)
 	if err := a.StartLocal(); err != nil {
 		return err
 	}

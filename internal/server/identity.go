@@ -5,7 +5,7 @@ package server
 //
 // Both are in one file in the data folder (identityFile). Like the mail password, it's readable
 // only by the server's user and no backup copies it. So a server restored on another computer has
-// the same server ID with another key, and each computer asks for one check.
+// the same server ID with another key.
 
 import (
 	"crypto/ecdsa"
@@ -68,7 +68,7 @@ func keyAndCode(spki []byte) (key, code string) {
 }
 
 // openIdentity reads this server's identity, or makes it the first time. A damaged file is an
-// error: a new key would tell every computer that the server's identity changed.
+// error: computers that know the old key would refuse a new one.
 func openIdentity(cfg *Config) (*localIdentity, error) {
 	id, err := readIdentity(cfg)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -97,7 +97,7 @@ func readIdentity(cfg *Config) (*localIdentity, error) {
 	cert, err := tls.X509KeyPair(b, b)
 	if err != nil {
 		// Its own words could quote the file.
-		return nil, errors.New(identityFile + " in the data folder is damaged. Remove it to make a new key. Each computer then asks to check the new Server Code.")
+		return nil, errors.New(identityFile + " in the data folder is damaged. Remove it to make a new key. Computers that signed in on your network then have to remove the server in Church Show and add it again with the new Server Code.")
 	}
 	return &localIdentity{cert: cert}, nil
 }

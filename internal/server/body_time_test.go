@@ -40,7 +40,7 @@ func TestBodyTimes(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				limitBodyTime(w, r, total, c.stall)
 				if c.signedIn {
-					callerSignedIn(r)
+					callerSignedIn(r, "pat")
 				}
 				b, err := io.ReadAll(r.Body)
 				res := result{body: string(b), err: err}

@@ -38,7 +38,7 @@ func (d *doorTest) come(names ...string) {
 
 func (d *doorTest) signIn(names ...string) {
 	for _, name := range names {
-		d.conns[name].markSignedIn()
+		d.conns[name].signedIn("account of " + ID(name))
 	}
 }
 
@@ -65,7 +65,7 @@ func newDoorTest(t *testing.T, limits doorLimits) *doorTest {
 }
 
 func TestTheOldestStrangerOfTheBusiestCallerMakesRoom(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 8, strangers: 4, each: 8})
+	d := newDoorTest(t, doorLimits{all: 8, strangers: 4, each: 8, account: 8})
 	d.come("5a", "6a", "6b", "6c")
 	d.inside("5a", "6a", "6b", "6c")
 	d.come("7a")
@@ -75,7 +75,7 @@ func TestTheOldestStrangerOfTheBusiestCallerMakesRoom(t *testing.T) {
 }
 
 func TestSignedInComputersKeepTheirConnections(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 4, strangers: 3, each: 4})
+	d := newDoorTest(t, doorLimits{all: 4, strangers: 3, each: 4, account: 4})
 	d.come("5a", "6a", "7a")
 	d.signIn("5a", "6a", "7a")
 	d.come("9a", "9b", "9c")
@@ -90,7 +90,7 @@ func TestSignedInComputersKeepTheirConnections(t *testing.T) {
 }
 
 func TestOneCallerCantFillEveryPlace(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 8, strangers: 8, each: 3})
+	d := newDoorTest(t, doorLimits{all: 8, strangers: 8, each: 3, account: 3})
 	d.come("5a", "5b", "5c")
 	d.signIn("5a", "5b")
 	d.come("5d")
@@ -100,8 +100,26 @@ func TestOneCallerCantFillEveryPlace(t *testing.T) {
 	d.inside("5a", "5b", "5d", "6a")
 }
 
+// What's more than the share works like a stranger's connection: until somebody needs the place.
+func TestOneAccountCantFillEveryPlace(t *testing.T) {
+	d := newDoorTest(t, doorLimits{all: 5, strangers: 5, each: 5, account: 2})
+	d.come("5a", "5b", "5c", "5d", "5e")
+	for _, name := range []string{"5a", "5b", "5c", "5d", "5e"} {
+		d.conns[name].signedIn("pat")
+	}
+	d.inside("5a", "5b", "5c", "5d", "5e")
+	d.come("5f")
+	d.conns["5f"].signedIn("sam")
+	d.come("5g")
+	d.inside("5a", "5b", "5e", "5f", "5g")
+	d.conns["5a"].Close()
+	d.conns["5e"].signedIn("pat") // its next request
+	d.come("5h", "5i")
+	d.inside("5b", "5e", "5f", "5h", "5i")
+}
+
 func TestAClosedDoorDropsStrangers(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 8, strangers: 8, each: 8})
+	d := newDoorTest(t, doorLimits{all: 8, strangers: 8, each: 8, account: 8})
 	d.come("5a", "6a")
 	d.signIn("5a")
 	d.door.close()
@@ -112,10 +130,10 @@ func TestAClosedDoorDropsStrangers(t *testing.T) {
 
 func TestDoorLimitsLeaveRoomForTheOtherListener(t *testing.T) {
 	for files, want := range map[uint64]doorLimits{
-		256:     {all: 128, strangers: 32, each: 96},
-		1024:    {all: 512, strangers: 128, each: 384},
-		1 << 20: {all: 1000, strangers: 250, each: 750},
-		1 << 63: {all: 1000, strangers: 250, each: 750},
+		256:     {all: 128, strangers: 32, each: 96, account: 64},
+		1024:    {all: 512, strangers: 128, each: 384, account: 256},
+		1 << 20: {all: 1000, strangers: 250, each: 750, account: 500},
+		1 << 63: {all: 1000, strangers: 250, each: 750, account: 500},
 	} {
 		if got := doorLimitsFor(files); got != want {
 			t.Errorf("%d open files: %+v, want %+v", files, got, want)

@@ -15,18 +15,22 @@ import (
 	"time"
 )
 
-// doorLimits is how many connections can be open: all of them, those that haven't signed in
-// (strangers), and those from each caller.
+// doorLimits is how many connections can be open: all of them, strangers, and those from each caller.
+// A stranger is a connection that can be dropped to make room: one that hasn't signed in, or one
+// more than the account's share.
 //
 // Church Show opens a connection for each request and one more to wait for signals, and with Docker
 // a whole church can come from one address. So each is far above two for every computer.
-type doorLimits struct{ all, strangers, each int }
+//
+// account is less than each, so one account never keeps out the others at its address. It's plenty
+// for one account on every computer, and more of its connections still work while there's room.
+type doorLimits struct{ all, strangers, each, account int }
 
 // doorLimitsFor shares out the open files. Half are kept for the other listener, the database and
 // stored files. A stranger can use two, for a connection and the app update it downloads.
 func doorLimitsFor(files uint64) doorLimits {
 	all := int(min(files/2, 1000))
-	return doorLimits{all: all, strangers: all / 4, each: all * 3 / 4}
+	return doorLimits{all: all, strangers: all / 4, each: all * 3 / 4, account: all / 2}
 }
 
 // localDoor is the open connections.
@@ -45,9 +49,10 @@ type localConn struct {
 	net.Conn
 	door *localDoor
 	// from is who the caller is to the limits (LimitKey).
-	from     string
-	number   uint64
-	signedIn bool // guarded by door.mu
+	from   string
+	number uint64
+	// account is whose share this counts in, or "" for a stranger. Guarded by door.mu.
+	account ID
 }
 
 // localConnKey is the localConn in a request's context.
@@ -63,7 +68,7 @@ func newLocalDoor(limits doorLimits) *localDoor {
 }
 
 // admit lets a connection in, or closes it and gives nil. When there's no room, a stranger makes
-// it. Computers that signed in are never dropped.
+// it. The others are never dropped.
 func (d *localDoor) admit(conn net.Conn, ip netip.Addr) *localConn {
 	c := &localConn{Conn: conn, door: d, from: LimitKey(ip.Unmap())}
 	d.mu.Lock()
@@ -101,7 +106,7 @@ func (d *localDoor) room(from string) (drop *localConn, ok bool) {
 		if c.from == from {
 			each++
 		}
-		if c.signedIn {
+		if c.account != "" {
 			continue
 		}
 		total++
@@ -124,7 +129,7 @@ func (d *localDoor) room(from string) (drop *localConn, ok bool) {
 	}
 	if time.Since(d.warned) > time.Hour {
 		d.warned = time.Now()
-		slog.Warn(fmt.Sprintf("Local Connections are full: %d are open, and %d of those haven't signed in. The most are from %s. New ones take the place of the ones that haven't signed in.", len(d.conns), total, busiest))
+		slog.Warn(fmt.Sprintf("Local Connections are full: %d are open, and %d of those haven't signed in or are more than one account's share. The most are from %s. New ones take their place.", len(d.conns), total, busiest))
 	}
 	return oldest[busiest], oldest[busiest] != nil
 }
@@ -135,7 +140,7 @@ func (d *localDoor) close() {
 	d.mu.Lock()
 	d.closed = true
 	for c := range d.conns {
-		if !c.signedIn {
+		if c.account == "" {
 			drop = append(drop, c)
 			delete(d.conns, c)
 		}
@@ -146,10 +151,23 @@ func (d *localDoor) close() {
 	}
 }
 
-func (c *localConn) markSignedIn() {
-	c.door.mu.Lock()
-	c.signedIn = true
-	c.door.mu.Unlock()
+// signedIn keeps the connection from being dropped, if its account has some of its share left.
+func (c *localConn) signedIn(account ID) {
+	d := c.door
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c.account != "" {
+		return
+	}
+	used := 0
+	for other := range d.conns {
+		if other.account == account {
+			used++
+		}
+	}
+	if used < d.limits.account {
+		c.account = account
+	}
 }
 
 func (c *localConn) Close() error {

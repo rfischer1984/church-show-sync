@@ -128,7 +128,7 @@ Don't forward port 47811 on your router. The server turns away visitors from out
 3. Compare the Server Code with the one on the admin page, or in the server's log. Only continue if they match.
 4. Type your email and password, then sign in.
 
-Church Show asks for the code once on each computer. If it says that the server's identity changed, compare the code again before you continue. That's normal after you restore a backup on another computer.
+Church Show asks for the code once on each computer. If it later says that the server has another key, it doesn't connect. When you've rebuilt the server from a backup, that's expected: remove the server in Church Show and add it again with the new code. The computer then downloads everything again. When you haven't, find out why before you sign in.
 
 ### Use it on your own network only
 
@@ -208,7 +208,13 @@ The command checks every file. It replaces missing and damaged files on the serv
 
 The mail password isn't in backups, so on a new server type it again under Email.
 
-The key for Local Connections isn't in backups either. On a new server they're off after a restore, unless the setup file turns them on. If the new server replaces the old one, turn them on under Settings. Each computer then asks to compare the new Server Code. If it's only a trial copy, leave them off: it has the same ID as the real server, and computers would see it as that server with another code.
+The key for Local Connections isn't in backups either. On a new server they're off after a restore, unless the setup file turns them on. If the new server replaces the old one, turn them on under Settings. Computers that signed in with the web address carry on by themselves. On a computer that signed in on your network, remove the server in Church Show and add it again with the new Server Code.
+
+### Try things out on a copy
+
+Restore a backup into an empty data folder on another computer, and leave Local Connections off there. Don't let computers that people use sign in to it.
+
+Never run a copy of the whole data folder beside the original. The copy has the same key and accepts the same sign-ins, so computers can't tell the two apart. Some work would go to one server and some to the other, and nothing brings it together again. To move the server to another computer, stop the old one for good before you start the new one.
 
 ## Update
 

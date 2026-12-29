@@ -53,13 +53,13 @@ func (b *timedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// callerSignedIn notes that this request's caller has an account.
-func callerSignedIn(r *http.Request) {
+// callerSignedIn notes whose request this is.
+func callerSignedIn(r *http.Request, account ID) {
 	if b, ok := r.Body.(*timedBody); ok && !b.signedIn {
 		b.signedIn = true
 		b.wait(b.stall)
 	}
 	if c, ok := r.Context().Value(localConnKey{}).(*localConn); ok {
-		c.markSignedIn()
+		c.signedIn(account)
 	}
 }

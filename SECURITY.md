@@ -26,11 +26,13 @@ The server's own Safety Copies, made before an update, hold the same accounts an
 
 Local Connections are off until you turn them on. They're encrypted with a key the server makes for itself. Church Show shows the Server Code, which is worked out from that key, and sends nothing until you say that the code matches. After that it accepts only that key.
 
-The key is in `local-identity.pem` in the data folder. It isn't in backups or Safety Copies. Anyone who gets that file can pretend to be your server on your network. To replace it, turn Local Connections off, remove the file and turn them on again. Every computer then asks to compare the new code.
+The key is in `local-identity.pem` in the data folder. It isn't in backups or Safety Copies. Anyone who gets that file can pretend to be your server on your network. To replace it, turn Local Connections off, remove the file and turn them on again. Computers that signed in with the web address learn the new key by themselves. The others have to remove the server in Church Show and add it again with the new code.
+
+Never run a copy of the whole data folder beside the original. It has the same key and accepts the same sign-ins, so computers can't tell the two apart, and people's work is split between them. For a trial copy, restore a backup into an empty data folder and leave Local Connections off there.
 
 The server accepts these connections only from private network addresses. Don't forward port 47811 on your router, because Docker can hide where a visitor comes from.
 
-Someone on your network without an account can't use up the server's connections. The number of Local Connections is limited, new ones replace those that haven't signed in, and a sign-in has to arrive within 10 seconds, or 30 seconds over the internet.
+Someone on your network can't use up the server's connections. The number of Local Connections is limited, new ones replace those that haven't signed in, and one account can hold at most half of them for itself. A sign-in has to arrive within 10 seconds. Over the web address it has 30 seconds, and when too many connections are open, the server closes ones that aren't asking for anything.
 
 Anyone can ask the server to prove that its saved Web Address is its own. It answers with its public key and a signature, and signs for no other address.
 
