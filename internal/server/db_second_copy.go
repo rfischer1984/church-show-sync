@@ -16,7 +16,9 @@ import (
 //
 // second_copy_marked is every folder this server has put its marker in.
 const secondCopyTables = serverIDTables + `
-             INSERT OR IGNORE INTO server_id(id, server) VALUES(1, lower(hex(randomblob(16))));
+             INSERT OR IGNORE INTO server_id(id, server) VALUES(1, lower(hex(randomblob(16))));` + secondCopyTable
+
+const secondCopyTable = `
              CREATE TABLE IF NOT EXISTS second_copy(
                 id INTEGER PRIMARY KEY CHECK(id = 1), folder TEXT, updated INTEGER NOT NULL DEFAULT 0,
                 updated_by TEXT NOT NULL DEFAULT '', status_for TEXT NOT NULL DEFAULT '');`
@@ -106,10 +108,12 @@ func secondCopyMarked(c *Conn, folder string) (bool, error) {
 	return n > 0, err
 }
 
-// dbKeepServerID runs before a staged restore goes in place. The backup's server ID counts. One
-// from before servers had an ID gets the live database's, and so do the folders that were marked,
-// so the Second Copy goes on after a restore and an unplugged drive is still noticed.
-func dbKeepServerID(staged, live string) error {
+// dbKeepBackupSettings runs before a staged restore goes in place, for what a backup from before
+// 0.24 doesn't have. It gets the live database's server ID, so the Second Copy goes on after the
+// restore, and its Second Copy folder and email settings, which would otherwise be off without
+// anyone noticing. A backup that has them keeps its own. The folders that were marked are added
+// either way, so an unplugged drive is still noticed.
+func dbKeepBackupSettings(staged, live string) error {
 	if _, err := os.Stat(live); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -121,18 +125,40 @@ func dbKeepServerID(staged, live string) error {
 		if _, err := c.Exec("ATTACH DATABASE ?1 AS live", live); err != nil {
 			return err
 		}
-		var tables int
-		if err := c.QueryRow("SELECT COUNT(*) FROM live.sqlite_master WHERE type = 'table' AND name IN ('server_id', 'second_copy_marked')").Scan(&tables); err != nil {
-			return err
+		has := func(master, table string) (bool, error) {
+			var n int
+			err := c.QueryRow("SELECT COUNT(*) FROM "+master+" WHERE type = 'table' AND name = ?1", table).Scan(&n)
+			return n > 0, err
 		}
-		if tables == 2 {
-			if err := c.Tx(false, func() error {
-				return c.ExecBatch(serverIDTables + `
-             INSERT OR IGNORE INTO main.server_id SELECT * FROM live.server_id;
-             INSERT OR IGNORE INTO main.second_copy_marked SELECT * FROM live.second_copy_marked;`)
-			}); err != nil {
-				return err
+		if err := c.Tx(false, func() error {
+			for _, t := range []struct {
+				name    string
+				anyway  bool // also when the backup has the table
+				addRows string
+			}{
+				{"server_id", true, serverIDTables + "INSERT OR IGNORE INTO main.server_id SELECT * FROM live.server_id"},
+				{"second_copy_marked", true, serverIDTables + "INSERT OR IGNORE INTO main.second_copy_marked SELECT * FROM live.second_copy_marked"},
+				{"second_copy", false, secondCopyTable + "INSERT INTO main.second_copy(id, folder, updated, updated_by) SELECT id, folder, updated, updated_by FROM live.second_copy"},
+				{"mail_settings", false, mailTable + "; INSERT INTO main.mail_settings SELECT * FROM live.mail_settings"},
+			} {
+				inLive, err := has("live.sqlite_master", t.name)
+				if err != nil {
+					return err
+				}
+				inBackup, err := has("main.sqlite_master", t.name)
+				if err != nil {
+					return err
+				}
+				if !inLive || inBackup && !t.anyway {
+					continue
+				}
+				if err := c.ExecBatch(t.addRows); err != nil {
+					return err
+				}
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
 		return c.ExecBatch("DETACH DATABASE live;")
 	})

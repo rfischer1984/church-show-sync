@@ -423,3 +423,57 @@ func TestBackupCommandMakesTheSecondCopy(t *testing.T) {
 		t.Fatalf("the command said: %s", out)
 	}
 }
+
+// strippedBackup is a copy of a backup with the changes that q makes.
+func strippedBackup(t *testing.T, backup string, q ...string) string {
+	t.Helper()
+	o := &T{t: t, dir: t.TempDir()}
+	b, err := os.ReadFile(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(o.dir, "data", "sync.sqlite")
+	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range q {
+		o.exec(q)
+	}
+	return path
+}
+
+// A backup from before 0.24 knows nothing of the Second Copy and email, so they stay as they are.
+// A backup that knows them has its own settings, also when they were off.
+func TestRestoreKeepsSettingsTheBackupDoesntKnow(t *testing.T) {
+	s := setNew(t)
+	box := newMailbox(t, nil)
+	s.firstBackup()
+	allOff := filepath.Join(s.dir, "backups", s.backUpNow())
+	dir := drive(t)
+	s.chooseCopy(M{"folder": dir})
+	s.saveEmail(box.settings(nil))
+	s.copied()
+	old := strippedBackup(t, allOff, "DROP TABLE server_id", "DROP TABLE second_copy_marked", "DROP TABLE second_copy", "DROP TABLE mail_settings", "DROP TABLE backup_status")
+	restore := func(backup string) any {
+		t.Helper()
+		s.cli("", "restore", backup)
+		s.restart()
+		s.adminPage = s.login("admin@x.org", "suite-admin", "Admin page")
+		return s.backups()
+	}
+	v := restore(old)
+	eq(t, get(v, "second_copy", "folder"), dir)
+	eq(t, get(v, "second_copy", "source"), "saved")
+	eq(t, get(v, "second_copy", "updated_by"), "Admin")
+	s.backUpNow()
+	s.copied()
+	expect(t, s.testEmail(), 200, "test email")
+	box.waitFor(1)
+
+	v = restore(allOff)
+	eq(t, get(v, "second_copy", "folder"), "")
+	eq(t, get(s.call("GET", emailURL, s.adminPage, nil).V, "host"), "")
+}

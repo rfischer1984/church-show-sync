@@ -374,7 +374,7 @@ func applyPendingRestore(config *Config) error {
 	if len(dropped) > 0 {
 		slog.Warn("restore: these releases were in the backup but stay unpublished: " + strings.Join(dropped, ", "))
 	}
-	if err := dbKeepServerID(staged, config.DBPath()); err != nil {
+	if err := dbKeepBackupSettings(staged, config.DBPath()); err != nil {
 		return err
 	}
 	if err := dbRetire(config.DBPath(), filepath.Join(config.Data, fmt.Sprintf("before-restore-%d", now()))); err != nil {
