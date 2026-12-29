@@ -148,6 +148,8 @@ docker compose pull
 docker compose up -d
 ```
 
+If `.env` has a `SYNC_VERSION` line, remove it or change its number first.
+
 Before a different version uses the database, the server makes a Safety Copy of it. If it can't, for example because the disk is full, it doesn't start and leaves the database as it was. `docker compose logs sync` says why. The server keeps the newest two Safety Copies in `safety-copies` in the data folder. They hold only the database, so they don't replace backups.
 
 ### Update from 0.24.0a or older
@@ -155,10 +157,15 @@ Before a different version uses the database, the server makes a Safety Copy of 
 Those versions were built from this project's files. To change to the ready-made server and keep your data:
 
 1. Make a backup.
-2. Download the new [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) over the old one, **in the same folder**. If you changed the old file, make the same changes in the new one.
-3. Run `docker compose pull`, and then `docker compose up -d`.
+2. Rename the old `compose.yaml` to `compose-old.yaml`, and keep the project's other files.
+3. Download the new [compose.yaml](https://github.com/rfischer1984/church-show-sync/releases/latest/download/compose.yaml) into **the same folder**. If you changed the old file, make the same changes in the new one.
+4. Run `docker compose pull`, and then `docker compose up -d`.
+
+To go back, delete the new `compose.yaml`, rename `compose-old.yaml` to `compose.yaml`, and run `docker compose up -d --build`. Nothing you saved is lost.
 
 ### Stay on one version, or go back
+
+If you're going back, first write down the newest file name under Safety Copies on the admin page's Settings. You need it if the older version can't use the data.
 
 Add the version to `.env`, and run `docker compose up -d`:
 
@@ -166,7 +173,7 @@ Add the version to `.env`, and run `docker compose up -d`:
 SYNC_VERSION=0.25.0a
 ```
 
-Remove the line to follow the newest version again.
+To follow the newest version again, remove the line and update as above.
 
 You can go back one version unless the [changelog](CHANGELOG.md) says otherwise. Versions before 0.25.0a have no ready-made image.
 
@@ -178,11 +185,11 @@ docker compose run --rm sync restore /data/safety-copies/<file name>
 docker compose up -d
 ```
 
-The file name is on the admin page under Settings, and in the server's log from the update.
+Use the file name you wrote down. If you didn't, try to start the older version. If it can't use the data, its log lists the Safety Copies.
 
 ## Settings
 
-Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits, the Second Copy folder and the update check on the admin page, and a value saved there wins.
+Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits, the Second Copy folder and the check for new server versions on the admin page, and a value saved there wins.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -196,7 +203,7 @@ Set these under `environment` in `compose.yaml`. An admin can also change the st
 | `SYNC_BACKUP_COPY_DIR` | none | Folder for the Second Copy, on another disk |
 | `SYNC_BACKUP_KEEP` | `7` | How many nightly backups to keep |
 | `SYNC_UPDATE_CHECK` | on | Set to `0` so the server doesn't ask GitHub once a day whether a newer version is out |
-| `SYNC_UPDATE_URL` | GitHub's address | Where to ask instead, for people who publish their own copy of the server |
+| `SYNC_UPDATE_URL` | GitHub's address | Where to ask instead, for testing |
 | `SYNC_RELEASE_KEYS` | none | Public keys allowed to sign app updates, separated by commas |
 
 `SYNC_RELEASE_KEYS` and the admin page's Updates page are for people who build and publish their own copy of Church Show. Most churches can ignore them.

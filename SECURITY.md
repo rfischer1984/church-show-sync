@@ -32,7 +32,7 @@ Once a day the server asks GitHub for the newest version of this project. It sen
 
 ## Check where the image came from
 
-GitHub builds the Docker image from this repository and signs a record of it. With the [GitHub CLI](https://cli.github.com/), check it like this:
+GitHub builds the Docker image from this repository and signs a record of it. With the [GitHub CLI](https://cli.github.com/), sign in with `gh auth login` and check it like this:
 
 ```sh
 gh attestation verify oci://ghcr.io/rfischer1984/church-show-sync:latest --repo rfischer1984/church-show-sync

@@ -74,6 +74,24 @@ func readLive(path string, f func(c *Conn) error) error {
 	return try()
 }
 
+// dbCopyUnchanged is dbCopyLive without changing the live database: it leaves a crash's unfinished
+// WAL file as it is. The copy may be an empty file already.
+func dbCopyUnchanged(live, dest string) error {
+	return readLive(live, func(c *Conn) error { _, err := c.Exec("VACUUM INTO ?1", dest); return err })
+}
+
+// errDamagedCopy is a database copy that didn't pass SQLite's check.
+var errDamagedCopy = errors.New("the copy didn't pass its check")
+
+// isDamaged: SQLite found the database itself damaged, or a copy of it was.
+func isDamaged(err error) bool {
+	if errors.Is(err, errDamagedCopy) {
+		return true
+	}
+	var e *sqlite.Error
+	return errors.As(err, &e) && (e.Code()&0xff == sqlite3.SQLITE_CORRUPT || e.Code()&0xff == sqlite3.SQLITE_NOTADB)
+}
+
 // databaseUse is what the Safety Copy needs to know about the live database.
 type databaseUse struct {
 	version string // lastVersion

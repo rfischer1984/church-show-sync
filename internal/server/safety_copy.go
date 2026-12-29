@@ -37,11 +37,12 @@ var notInFileName = regexp.MustCompile(`[^0-9A-Za-z.-]+`)
 // SafetyCopy is one Safety Copy, for the Backups card. From is "unknown" when the version before
 // didn't record itself (0.24.0a and older).
 type SafetyCopy struct {
-	Path    string `json:"path"`
-	Size    int64  `json:"size"`
-	Created int64  `json:"created"`
-	From    string `json:"from"`
-	To      string `json:"to"`
+	Path    string    `json:"path"`
+	Size    int64     `json:"size"`
+	Created int64     `json:"created"`
+	From    string    `json:"from"`
+	To      string    `json:"to"`
+	named   time.Time // the time in its name, which puts them in order
 }
 
 func safetyFolder(dbPath string) string { return filepath.Join(filepath.Dir(dbPath), "safety-copies") }
@@ -60,7 +61,7 @@ func safetyCopies(dbPath string) []SafetyCopy {
 		if err != nil || ierr != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		out = append(out, SafetyCopy{Path: filepath.Join(safetyFolder(dbPath), e.Name()), Size: info.Size(), Created: made.Unix(), From: m[2], To: m[3]})
+		out = append(out, SafetyCopy{Path: filepath.Join(safetyFolder(dbPath), e.Name()), Size: info.Size(), Created: info.ModTime().Unix(), named: made, From: m[2], To: m[3]})
 	}
 	slices.SortStableFunc(out, func(a, b SafetyCopy) int {
 		return strings.Compare(b.Path, a.Path) // the time comes first in the name
@@ -75,14 +76,24 @@ func ensureSafetyCopy(dbPath string) error {
 		return nil // a new server
 	}
 	var use databaseUse
-	if err := readLive(dbPath, func(c *Conn) (err error) { use, err = databaseUseOf(c); return }); err != nil {
+	if err := readLive(dbPath, func(c *Conn) (err error) { use, err = databaseUseOf(c); return }); isDamaged(err) {
+		return damagedDatabase(err)
+	} else if err != nil {
 		return fmt.Errorf("can't open the database at %s: %w", dbPath, err)
 	}
 	if use.empty || use.version == VersionString {
 		return nil
 	}
 	if use.schema > Schema {
-		return errNewerDatabase // it won't be opened, so there's nothing to keep safe
+		// It won't be opened, so there's nothing to keep safe. Whoever is going back needs a name.
+		if copies := safetyCopies(dbPath); len(copies) > 0 {
+			paths := make([]string, len(copies))
+			for i, s := range copies {
+				paths[i] = s.Path
+			}
+			return fmt.Errorf("%w. Go back to that version, or restore a Safety Copy: %s", errNewerDatabase, strings.Join(paths, ", "))
+		}
+		return errNewerDatabase
 	}
 	from := strings.Trim(notInFileName.ReplaceAllString(use.version, "."), ".")
 	if from == "" {
@@ -96,6 +107,9 @@ func ensureSafetyCopy(dbPath string) error {
 		return nil
 	}
 	path, err := makeSafetyCopy(dbPath, from, use.size)
+	if isDamaged(err) {
+		return damagedDatabase(err)
+	}
 	if err != nil {
 		return fmt.Errorf("couldn't make a Safety Copy of the database, so version %s stopped before changing anything: %w. Make sure the disk has room and the server can write to %s, then start it again. Or go back to the version you had",
 			VersionString, err, safetyFolder(dbPath))
@@ -104,6 +118,10 @@ func ensureSafetyCopy(dbPath string) error {
 		slog.Info("Safety Copy saved: " + path)
 	}
 	return nil
+}
+
+func damagedDatabase(err error) error {
+	return fmt.Errorf("the database is damaged, so version %s stopped before changing anything: %w. Restore a backup with `suite-sync restore`, or go back to the version you had", VersionString, err)
 }
 
 // haveSafetyCopy: there's already a good Safety Copy of the database c reads, for this change of
@@ -124,7 +142,7 @@ func makeSafetyCopy(dbPath, from string, size int64) (path string, err error) {
 	if err := ensureDir(dir); err != nil {
 		return "", err
 	}
-	removeUnfinishedSafetyCopies(dir)
+	removeUnfinishedSafetyCopies(dir, time.Minute)
 	if err := roomForSafetyCopy(dir, size); err != nil {
 		return "", err
 	}
@@ -135,17 +153,18 @@ func makeSafetyCopy(dbPath, from string, size int64) (path string, err error) {
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp) // gone already when it got its real name
+	defer stillCopying(tmp)()
 	if err := f.Close(); err != nil {
 		return "", err
 	}
-	if err := readLive(dbPath, func(c *Conn) error { _, err := c.Exec("VACUUM INTO ?1", tmp); return err }); err != nil {
+	if err := dbCopyUnchanged(dbPath, tmp); err != nil {
 		return "", fmt.Errorf("couldn't copy the database: %w", err)
 	}
 	if err := syncFile(tmp); err != nil {
 		return "", err
 	}
 	if err := dbCheckIntegrity(tmp); err != nil {
-		return "", fmt.Errorf("the copy of the database is damaged: %w", err)
+		return "", fmt.Errorf("%w: %w", errDamagedCopy, err)
 	}
 	// Another process may have opened the database while this one copied it. It had its own copy
 	// in place before it changed anything, and this one may be from after that.
@@ -157,7 +176,12 @@ func makeSafetyCopy(dbPath, from string, size int64) (path string, err error) {
 	}); err != nil || late {
 		return "", err
 	}
-	path = filepath.Join(dir, fmt.Sprintf("safety-%s-%s-to-%s.sqlite", time.Now().UTC().Format(safetyTime), from, VersionString))
+	// Later than every other one, also when the clock was once ahead.
+	named := time.Now().UTC()
+	if all := safetyCopies(dbPath); len(all) > 0 && !named.After(all[0].named) {
+		named = all[0].named.Add(time.Millisecond)
+	}
+	path = filepath.Join(dir, fmt.Sprintf("safety-%s-%s-to-%s.sqlite", named.Format(safetyTime), from, VersionString))
 	if err := os.Rename(tmp, path); err != nil {
 		return "", err
 	}
@@ -181,20 +205,41 @@ func roomForSafetyCopy(dir string, size int64) error {
 
 func megabytes(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
 
-// removeUnfinishedSafetyCopies removes what a crash in the middle of a copy left. One written to
-// in the last hour may still be being made.
-func removeUnfinishedSafetyCopies(dir string) {
-	left, _ := filepath.Glob(filepath.Join(dir, "safety-*.partial"))
+// stillCopying keeps a half-made copy's time fresh until the returned function is called, so other
+// processes know it isn't left over from a crash.
+func stillCopying(tmp string) (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(10 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				_ = os.Chtimes(tmp, time.Time{}, time.Now())
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+// removeUnfinishedSafetyCopies removes half-made copies, and SQLite's journals beside them, that
+// nobody has touched for this long. A server that's killed while it copies leaves one each time.
+func removeUnfinishedSafetyCopies(dir string, untouched time.Duration) {
+	left, _ := filepath.Glob(filepath.Join(dir, "safety-*.partial*"))
 	for _, p := range left {
-		if info, err := os.Stat(p); err == nil && time.Since(info.ModTime()) > time.Hour {
+		if info, err := os.Stat(p); err == nil && time.Since(info.ModTime()).Abs() >= untouched {
 			_ = os.Remove(p)
 		}
 	}
 }
 
 // PruneSafetyCopies keeps the newest Safety Copies. Only for `serve`, once it has started: a start
-// that fails must not push out a good copy.
+// that fails must not push out a good copy. Nobody needs a half-made one any more either: with the
+// version recorded, a copy that's still being made comes too late to count.
 func PruneSafetyCopies(a *App) {
+	removeUnfinishedSafetyCopies(safetyFolder(a.Config.DBPath()), 0)
 	all := safetyCopies(a.Config.DBPath())
 	for _, s := range all[min(safetyKeep, len(all)):] {
 		if err := os.Remove(s.Path); err != nil {

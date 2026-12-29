@@ -20,8 +20,7 @@ const setupCodeChars = "ACDEFGHJKMNPQRTWXY34679"
 // OfferSetup makes a Setup Code and writes it to the log when the server has no accounts. Only
 // `serve` calls it, once, before the first request. The code is kept nowhere else.
 func OfferSetup(a *App) error {
-	var any bool
-	if err := a.DB.Run(func(c *Conn) (err error) { any, err = accountsAny(c); return }); err != nil || any {
+	if any, err := anyAccount(a); err != nil || any {
 		return err
 	}
 	s := randomText(setupCodeChars, 12)
@@ -36,9 +35,13 @@ func setupOpen(a *App) (bool, error) {
 	if a.setupCode == "" {
 		return false, nil
 	}
-	var any bool
-	err := a.DB.Run(func(c *Conn) (err error) { any, err = accountsAny(c); return })
+	any, err := anyAccount(a)
 	return !any, err
+}
+
+func anyAccount(a *App) (any bool, err error) {
+	err = a.DB.Run(func(c *Conn) (err error) { any, err = accountsAny(c); return })
+	return any, err
 }
 
 func setupNeeded(a *App, w http.ResponseWriter, r *http.Request) error {

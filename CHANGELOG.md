@@ -2,7 +2,7 @@
 
 ## 0.25.0a
 
-You can go back to 0.24.0a without losing anything. It has no ready-made image, so build it from that version's files. If you go back to 0.24.0a and then update to 0.25.0a again, the second update makes no new Safety Copy, so make a backup first.
+You can go back to 0.24.0a without losing anything. It has no ready-made image, so the README says how to build it from the files you had. If you go back to 0.24.0a and then update to 0.25.0a again, the second update makes no new Safety Copy, so make a backup first.
 
 New:
 - Added a ready-made Docker image for Intel, AMD and ARM computers. Setting up needs one downloaded file, and updating no longer builds anything. The README says how to change over and keep your data.

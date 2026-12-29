@@ -16,6 +16,9 @@ func main() {
 	}
 	newest := true
 	for _, v := range os.Args[1:] {
+		if _, err := server.ParseVersion(v); err != nil {
+			continue // a release of something else
+		}
 		if v != server.VersionString && server.Newer(server.VersionString, v) <= 0 {
 			newest = false
 		}

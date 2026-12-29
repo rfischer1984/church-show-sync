@@ -55,4 +55,6 @@ If the merged files are exactly the ones that were tried, that same image gets t
 
 A published version number is never used again for another image. To fix one, publish a new version.
 
+If you publish your own copy of the server, change the image name in `compose.yaml` and `publish.yml`, and both addresses at the top of `internal/server/update_check.go`.
+
 The `Dockerfile` pins its two base images by digest. Move them on when you update Go or prepare a version, with the digests from `docker buildx imagetools inspect <image>`.

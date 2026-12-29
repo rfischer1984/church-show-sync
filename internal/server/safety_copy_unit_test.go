@@ -58,27 +58,100 @@ func TestNoRoomForASafetyCopyLeavesTheDatabaseAlone(t *testing.T) {
 	}
 }
 
-func TestUnfinishedSafetyCopyIsRemovedAfterAnHour(t *testing.T) {
+// A server killed while it copies leaves half a copy each time. They mustn't fill the disk.
+func TestUnfinishedSafetyCopiesAreRemoved(t *testing.T) {
 	c := updatedApp(t)
 	dir := safetyFolder(c.DBPath())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	old, recent := filepath.Join(dir, "safety-1.partial"), filepath.Join(dir, "safety-2.partial")
-	for _, p := range []string{old, recent} {
+	old, oldJournal, recent := filepath.Join(dir, "safety-1.partial"), filepath.Join(dir, "safety-1.partial-journal"), filepath.Join(dir, "safety-2.partial")
+	for _, p := range []string{old, oldJournal, recent} {
 		if err := os.WriteFile(p, []byte("half"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ago := time.Now().Add(-61 * time.Minute)
-	if err := os.Chtimes(old, ago, ago); err != nil {
+	ago := time.Now().Add(-2 * time.Minute)
+	for _, p := range []string{old, oldJournal} {
+		if err := os.Chtimes(p, ago, ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := OpenApp(c)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer a.DB.Close()
+	if exists(old) || exists(oldJournal) || !exists(recent) {
+		t.Fatalf("old ones there: %v %v, one that may still be being made there: %v", exists(old), exists(oldJournal), exists(recent))
+	}
+	PruneSafetyCopies(a)
+	if exists(recent) {
+		t.Fatal("a half copy is still there after the server started")
+	}
+}
+
+func TestDamagedDatabaseIsCalledDamaged(t *testing.T) {
+	c := updatedApp(t)
+	b, err := os.ReadFile(c.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 3 * 4096; i < len(b); i++ {
+		b[i] = 0xAB
+	}
+	if err := os.WriteFile(c.DBPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = open(t, c)
+	if err == nil || !strings.Contains(err.Error(), "the database is damaged") || !strings.Contains(err.Error(), "restore") || strings.Contains(err.Error(), "has room") {
+		t.Fatalf("with a damaged database: %v", err)
+	}
+}
+
+// A computer whose clock was once ahead has copies from the future.
+func TestNewSafetyCopyIsKeptWhenTheClockWasAhead(t *testing.T) {
+	c := updatedApp(t)
+	dir := safetyFolder(c.DBPath())
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []string{"01", "02"} {
+		if err := os.WriteFile(filepath.Join(dir, "safety-2091-01-"+day+"-000000.000-0.1.0a-to-0.2.0a.sqlite"), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := OpenApp(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.DB.Close()
+	PruneSafetyCopies(a)
+	copies := safetyCopies(c.DBPath())
+	if len(copies) != 2 || copies[0].To != VersionString {
+		t.Fatalf("copies: %v", copies)
+	}
+	if made := time.Since(time.Unix(copies[0].Created, 0)); made.Abs() > time.Minute {
+		t.Fatalf("the new copy says it was made %v ago", made)
+	}
+}
+
+// Someone going back needs the Safety Copy's name, and the server that knew it won't start.
+func TestNewerDatabaseNamesTheSafetyCopies(t *testing.T) {
+	c := updatedApp(t)
 	if err := open(t, c); err != nil {
 		t.Fatal(err)
 	}
-	if exists(old) || !exists(recent) {
-		t.Fatalf("old one there: %v, recent one there: %v", exists(old), exists(recent))
+	d, err := connect(c.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec("PRAGMA user_version = 99; UPDATE last_version SET version = '9.0.0'"); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if err := open(t, c); err == nil || !strings.Contains(err.Error(), "newer version") || !strings.Contains(err.Error(), safetyCopies(c.DBPath())[0].Path) {
+		t.Fatalf("with a newer database: %v", err)
 	}
 }
 
