@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.1a
+
+Servers on 0.25.0a can't tell you about this version. Update them once by hand, as the README says.
+
+Fixed:
+- The admin page didn't announce a version that was marked as a pre-release on GitHub, and all alpha versions are.
+- The README's link to `compose.yaml` stopped working when the newest version was marked as a pre-release.
+
 ## 0.25.0a
 
 You can go back to 0.24.0a without losing anything. It has no published image, so you build it from source, as the README explains. If you go back to 0.24.0a and then update to 0.25.0a again, the second update makes no new Safety Copy, so make a backup first.

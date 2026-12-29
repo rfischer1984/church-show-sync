@@ -1,7 +1,8 @@
 package server
 
 // The notice that a newer Server Version is out. At most once a day, the server asks GitHub for
-// this project's newest release and shows admins its number and a link. It never updates itself.
+// this project's releases and shows admins the newest one's number and a link. It never updates
+// itself.
 //
 // The question says nothing about this server. The answer isn't trusted: it's limited in size
 // and time, and only a valid version number is kept from it. A release counts once its
@@ -20,8 +21,9 @@ import (
 )
 
 const (
-	// updateURL is where to ask, unless SYNC_UPDATE_URL names another address.
-	updateURL = "https://api.github.com/repos/rfischer1984/church-show-sync/releases/latest"
+	// updateURL is where to ask, unless SYNC_UPDATE_URL names another address. GitHub's own
+	// "latest release" leaves out pre-releases, and every version is one while this is alpha.
+	updateURL = "https://api.github.com/repos/rfischer1984/church-show-sync/releases?per_page=30"
 	// updateLink and a version number are the page that says what changed.
 	updateLink = "https://github.com/rfischer1984/church-show-sync/releases/tag/v"
 	// updateFile is the attached file that says a release is ready.
@@ -126,7 +128,7 @@ func (a *App) updateRound(ctx context.Context, t int64) {
 	}
 }
 
-// newestServerVersion asks for the newest release: its version, or "" when it isn't ready.
+// newestServerVersion asks for the releases: the newest version that's ready, or "" for none.
 func newestServerVersion(ctx context.Context, url string) (Version, error) {
 	ctx, cancel := context.WithTimeout(ctx, updateTimeout)
 	defer cancel()
@@ -155,26 +157,37 @@ func newestServerVersion(ctx context.Context, url string) (Version, error) {
 	if len(body) > updateBytes {
 		return "", errors.New("the answer was too big")
 	}
-	var release struct {
+	var releases []struct {
 		Tag    string `json:"tag_name"`
+		Draft  bool   `json:"draft"`
 		Assets []struct {
 			Name string `json:"name"`
 		} `json:"assets"`
 	}
-	if json.Unmarshal(body, &release) != nil {
+	if json.Unmarshal(body, &releases) != nil {
 		return "", errors.New("the answer couldn't be read")
 	}
-	number, ok := strings.CutPrefix(release.Tag, "v")
-	version, err := ParseVersion(number)
-	if !ok || err != nil {
-		return "", errors.New("the answer had no version number")
-	}
-	for _, f := range release.Assets {
-		if f.Name == updateFile {
-			return version, nil
+	var newest Version
+	known := len(releases) == 0
+	for _, r := range releases {
+		number, ok := strings.CutPrefix(r.Tag, "v")
+		version, err := ParseVersion(number)
+		if !ok || err != nil {
+			continue // a release of something else
+		}
+		known = true
+		ready := false
+		for _, f := range r.Assets {
+			ready = ready || f.Name == updateFile
+		}
+		if ready && !r.Draft && (newest == "" || Newer(string(version), string(newest)) > 0) {
+			newest = version
 		}
 	}
-	return "", nil
+	if !known {
+		return "", errors.New("the answer had no version number")
+	}
+	return newest, nil
 }
 
 // sameHostOnly follows a few redirects, such as for a renamed project, but none to another host.

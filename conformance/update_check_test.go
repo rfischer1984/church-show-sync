@@ -35,7 +35,7 @@ func newFakeGitHub(t *testing.T, answer http.HandlerFunc) *fakeGitHub {
 		answer(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	g.url = srv.URL + "/repos/x/y/releases/latest"
+	g.url = srv.URL + "/repos/x/y/releases?per_page=30"
 	return g
 }
 
@@ -51,16 +51,22 @@ func (g *fakeGitHub) answers(answer http.HandlerFunc) {
 	g.answer = answer
 }
 
-// release is GitHub's answer for a release with these files attached. Its own links are bad ones.
-func release(tag string, files ...string) http.HandlerFunc {
+// aRelease is a release in GitHub's list, with these files attached. Its own links are bad ones.
+// It's a pre-release, as every version is while the server is in alpha.
+func aRelease(tag string, files ...string) M {
 	assets := []M{}
 	for _, f := range files {
 		assets = append(assets, M{"name": f, "browser_download_url": "https://bad.example/" + f})
 	}
-	return func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(M{"tag_name": tag, "html_url": "https://bad.example/", "body": "<b>Notes</b>", "assets": assets})
-	}
+	return M{"tag_name": tag, "draft": false, "prerelease": true, "html_url": "https://bad.example/", "body": "<b>Notes</b>", "assets": assets}
 }
+
+// releases is GitHub's answer with these releases.
+func releases(list ...M) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode(list) }
+}
+
+func release(tag string, files ...string) http.HandlerFunc { return releases(aRelease(tag, files...)) }
 
 // checking starts a server that checks this fake GitHub.
 func checking(t *testing.T, g *fakeGitHub, extra ...string) *setSetup {
@@ -102,7 +108,7 @@ func TestNewerServerVersionIsAnnounced(t *testing.T) {
 	// It says nothing about the server.
 	asked := g.requests()
 	eq(t, len(asked), 1)
-	eq(t, asked[0].Method+" "+asked[0].RequestURI, "GET /repos/x/y/releases/latest")
+	eq(t, asked[0].Method+" "+asked[0].RequestURI, "GET /repos/x/y/releases?per_page=30")
 	eq(t, asked[0].Header, http.Header{"User-Agent": {"church-show-sync"}, "Accept": {"application/vnd.github+json"}, "Accept-Encoding": {"gzip"}, "Connection": {"close"}})
 
 	// A restart remembers the answer, and doesn't ask again the same day.
@@ -153,6 +159,32 @@ func TestOnlyReadyNewerServerVersionsAreAnnounced(t *testing.T) {
 		g.answers(c.answer)
 		s.aDayPasses()
 		eq(t, get(s.checked(last-86400), "newer"), nil, c.what)
+	}
+}
+
+// Every kind of published release counts, in whatever order GitHub lists them.
+func TestNewestReadyServerVersionIsChosen(t *testing.T) {
+	ready := func(tag string) M { return aRelease(tag, "compose.yaml") }
+	with := func(m M, key string, v any) M { m[key] = v; return m }
+	g := newFakeGitHub(t, releases())
+	s := checking(t, g)
+	last := num(get(s.checked(0), "last_worked"))
+	eq(t, get(s.serverVersion(), "newer"), nil, "no releases yet")
+	for _, c := range []struct {
+		what string
+		list []M
+		want any
+	}{
+		{"a pre-release", []M{ready("v999.1.0a")}, "999.1.0a"},
+		{"a normal release", []M{with(ready("v999.1.0"), "prerelease", false)}, "999.1.0"},
+		{"the newest isn't first", []M{ready("v999.1.9a"), ready("v999.1.10a"), ready("v0.1.0a")}, "999.1.10a"},
+		{"the newest isn't ready yet", []M{aRelease("v999.3.0a"), ready("v999.2.0a")}, "999.2.0a"},
+		{"a draft", []M{with(ready("v999.4.0a"), "draft", true), ready("v999.2.0a")}, "999.2.0a"},
+		{"a release of something else", []M{ready("mac-app-5"), ready("v999.2.0a")}, "999.2.0a"},
+	} {
+		g.answers(releases(c.list...))
+		s.aDayPasses()
+		eq(t, get(s.checked(last-86400), "newer", "version"), c.want, c.what)
 	}
 }
 
@@ -214,14 +246,15 @@ func TestBadUpdateAnswersChangeNothing(t *testing.T) {
 		answer http.HandlerFunc
 	}{
 		{"not JSON", text("<html>Sign in to the Wi-Fi</html>")},
-		{"cut off", text(`{"tag_name":"v999.2.0a","assets":[{"name":"compose.yaml"}`)},
+		{"cut off", text(`[{"tag_name":"v999.2.0a","assets":[{"name":"compose.yaml"}]}`)},
 		{"other JSON", text(`[1, 2]`)},
+		{"not a list", text(`{"tag_name":"v999.2.0a","assets":[{"name":"compose.yaml"}]}`)},
 		{"no version", release("newest", "compose.yaml")},
 		{"no v", release("999.2.0a", "compose.yaml")},
 		{"a link as the version", release("v999.2.0a/../../../../evil", "compose.yaml")},
 		{"HTML in the version", release("v999.2.0<b>a", "compose.yaml")},
 		{"huge", func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.WriteString(w, `{"tag_name":"v999.2.0a","assets":[{"name":"compose.yaml"}],"body":"`+strings.Repeat("x", 2<<20)+`"}`)
+			_, _ = io.WriteString(w, `[{"tag_name":"v999.2.0a","assets":[{"name":"compose.yaml"}],"body":"`+strings.Repeat("x", 2<<20)+`"}]`)
 		}},
 		{"an error", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
@@ -258,7 +291,7 @@ func TestBadUpdateAnswersChangeNothing(t *testing.T) {
 		s.start()
 	}
 	eq(t, len(elsewhere.requests()), 0, "a redirect to another host isn't followed")
-	eq(t, len(g.requests()), 12, "a check that failed isn't tried again the same day")
+	eq(t, len(g.requests()), 13, "a check that failed isn't tried again the same day")
 
 	// A renamed project redirects on the same host.
 	g.answers(func(w http.ResponseWriter, r *http.Request) {

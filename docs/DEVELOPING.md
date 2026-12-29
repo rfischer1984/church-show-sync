@@ -49,7 +49,7 @@ Only the maintainer can do this. `.github/workflows/publish.yml` does the work.
 1. Set the version in `internal/server/lib.go` and the changelog. In `tools/build-before.sh`, name the commit of the version before.
 2. Push the work to a branch named `trial/<something>`. GitHub tests it, builds the image and tries it on Intel and ARM. The image is tagged `test-<hash of the source files>`. Anyone can download it, but no instructions or servers point to it.
 3. Merge the work into `main`.
-4. On GitHub, draft a release with a new tag, `v` and the version, such as `v0.25.0a`. Leave **Set as a pre-release** off, or servers won't hear about it. Choose **Publish release**.
+4. On GitHub, draft a release with a new tag, `v` and the version, such as `v0.25.0a`. Mark it as a **Pre-release** while the server is in alpha. Choose **Publish release**.
 
 If the merged files are exactly the ones that were tried, that same image gets the version number and `latest`. Otherwise a new one is built and tried first. The last step adds `compose.yaml` to the release. Servers tell their admins about a version only when its release has that file.
 
