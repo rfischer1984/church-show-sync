@@ -33,6 +33,10 @@ function Get-Running {
 function Post($path, $body, $token = 'none') {
     Invoke-RestMethod "$site$path" -Method Post -ContentType 'application/json' -Headers @{ Authorization = "Bearer $token" } -Body ($body | ConvertTo-Json)
 }
+function SignInLocally($address) {
+    $body = @{ email = 'pat@example.org'; password = $password; app = 'suite-admin'; device = 'Other computer' } | ConvertTo-Json
+    (Invoke-RestMethod "https://$address/v1/login" -Method Post -ContentType 'application/json' -Body $body -SkipCertificateCheck).token
+}
 function SignIn { (Post '/v1/login' @{ email = 'pat@example.org'; password = $password; app = 'suite-admin'; device = 'Try' }).token }
 function Check-Closed {
     $acl = Get-Acl $data
@@ -83,6 +87,7 @@ try {
     Check ($mine.local_addresses.Count -gt 0) 'the server names no local address'
     $hello = Invoke-RestMethod "https://$($mine.local_addresses[0])/v1/hello" -SkipCertificateCheck
     Check ($hello.version -eq $version) 'no Local Connection'
+    Check (SignInLocally $mine.local_addresses[0]) 'nobody can sign in over a Local Connection'
 
     Say 'Another person on this computer'
     $other = "try$(Get-Random -Maximum 99999)"; $pw = ConvertTo-SecureString "Aa1!$([guid]::NewGuid())" -AsPlainText -Force

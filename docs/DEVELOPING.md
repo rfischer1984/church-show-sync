@@ -81,6 +81,8 @@ GitHub runs them on Linux and Windows. A few skip on Windows and say why. `TestW
 
 `tools/windows/build-installer.ps1` builds the Windows installer, and `tools/windows/try-installer.ps1` installs, updates, goes back, repairs and uninstalls it. They need Windows, so GitHub runs them for branches named `try/...` and before publishing. The second one changes the computer it runs on, so don't use one that has the server.
 
+For now it updates from the same source with a lower number. From the second Windows version on, let `windows-installer.yml` download the version before from its release.
+
 In `installer.wxs`, never change the `UpgradeCode` or a component's `Guid`. Windows finds the older version by them. The service's name and the data folder are also in `internal/server/installed_windows.go`.
 
 `tools/try-image.sh` tries a Docker image as a church would use it: a new server, a restart, an update from the version before and going back. GitHub runs it on every pull request.

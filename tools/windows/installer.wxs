@@ -12,10 +12,10 @@
     <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize" />
     <Property Id="REINSTALLMODE" Value="amus" />
 
-    <Property Id="WINDOWSMAJOR">
-      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentMajorVersionNumber" Type="raw" />
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
     </Property>
-    <Launch Condition="Installed OR (VersionNT64 AND WINDOWSMAJOR)" Message="Church Show Sync needs 64-bit Windows 10 or later, or Windows Server 2019 or later." />
+    <Launch Condition="Installed OR (VersionNT64 AND WINDOWSBUILD &gt;= 17763)" Message="Church Show Sync needs 64-bit Windows 10 (version 1809 or later), or Windows Server 2019 or later." />
 
     <Icon Id="Logo" SourceFile="$(Payload)\logo.ico" />
     <Property Id="ARPPRODUCTICON" Value="Logo" />
@@ -88,8 +88,8 @@
                  Text="This makes this computer a sync server for Church Show. It runs in the background and starts with the computer.&#13;&#10;&#13;&#10;Leave this computer on whenever others should sync." />
         <Control Id="Update" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT Installed AND WIX_UPGRADE_DETECTED"
                  Text="This replaces the version of Church Show Sync on this computer. Accounts, files and backups stay.&#13;&#10;&#13;&#10;Computers can't sync for a minute. Presenting goes on." />
-        <Control Id="Same" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="Installed"
-                 Text="This version is installed already. Repair puts the program and its rights back in order. Accounts, files and backups stay.&#13;&#10;&#13;&#10;To remove it, use Apps in Windows's settings." />
+        <Control Id="Same" Type="Text" X="20" Y="54" Width="330" Height="96" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="Installed"
+                 Text="This version is installed already. Repair puts the program and its rights back in order. Accounts, files and backups stay.&#13;&#10;&#13;&#10;To remove it, use Apps in Windows's settings. The data stays in [CommonAppDataFolder]Church Show Sync, and a new installation finds it again." />
         <Control Id="Line" Type="Line" X="0" Y="156" Width="370" Height="0" />
         <Control Id="Install" Type="PushButton" X="220" Y="168" Width="62" Height="18" ElevationShield="yes" Default="yes" Text="Install" Hidden="yes" ShowCondition="NOT Installed">
           <Publish Event="EndDialog" Value="Return" />
@@ -106,11 +106,11 @@
 
       <Dialog Id="DoneDlg" Width="370" Height="200" Title="Church Show Sync">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="330" Height="24" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Church Show Sync is installed" />
-        <Control Id="Next" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes"
-                 Text="Finish opens it in your browser. You find it again in the Start menu, under Church Show Sync." />
+        <Control Id="Next" Type="Text" X="20" Y="54" Width="330" Height="96" Transparent="yes" NoPrefix="yes"
+                 Text="Finish opens it in your browser. You find it again in the Start menu, under Church Show Sync.&#13;&#10;&#13;&#10;The data is in [CommonAppDataFolder]Church Show Sync. It stays there if you uninstall the server, and a new installation finds it again." />
         <Control Id="Line" Type="Line" X="0" Y="156" Width="370" Height="0" />
         <Control Id="Finish" Type="PushButton" X="290" Y="168" Width="62" Height="18" Default="yes" Cancel="yes" Text="Finish">
-          <Publish Event="DoAction" Value="OpenIt" Order="1" Condition="NOT Installed AND NOT REMOVE" />
+          <Publish Event="DoAction" Value="OpenIt" Order="1" Condition="NOT REMOVE" />
           <Publish Event="EndDialog" Value="Return" Order="2" />
         </Control>
       </Dialog>

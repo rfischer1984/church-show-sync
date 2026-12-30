@@ -24,8 +24,8 @@ Use this if you don't know Docker. You need a computer with 64-bit Windows 10 or
 
 1. On the [releases page](https://github.com/rfischer1984/church-show-sync/releases), open the newest version and download the file that ends in `-windows.msi`.
 2. Open it and choose **Install**. Windows asks for an administrator. The installer isn't signed yet, so Windows may first say that it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**. A computer with Smart App Control turned on doesn't offer that and can't install it.
-3. Choose **Finish**. Your browser opens the setup page with the Setup Code filled in. Give the server your church's name and make your admin account.
-4. On another computer on the same network, open Settings in Church Show, choose **Account**, then **Add Server…**, and pick your server. Compare the Server Code with the one on the admin page, and sign in.
+3. Choose **Finish**. Windows asks for an administrator once more, because only an administrator may see the Setup Code. Your browser then opens the setup page with the code filled in. Give the server your church's name and make your admin account.
+4. On another computer on the same network, open Settings in Church Show, choose **Account**, then **Add Server…**, and pick your server. Compare the Server Code with the one on the admin page, choose **The Codes Match**, and sign in.
 5. Add an account for each person under Users.
 
 The server runs in the background and starts with the computer, before anyone signs in. **Church Show Sync** in the Start menu opens the admin page, which opens only on that computer.
@@ -35,7 +35,7 @@ Other things to know:
 - **Sleep:** nobody can sync while the computer sleeps. In Windows's settings, search for "sleep" and set it to **Never** while plugged in.
 - **Network:** Windows must treat your network as private. On a public one, the firewall keeps other computers out. The admin page tells you when that's so.
 - **Your data** is in `C:\ProgramData\Church Show Sync`. Only the server and the computer's administrators can open it.
-- **When it doesn't start,** choose Church Show Sync in the Start menu, which says why. The log is in `logs` in the data folder.
+- **When it doesn't start,** choose Church Show Sync in the Start menu, and then **Start it**. If that doesn't help, it says why. The log is in `logs` in the data folder.
 - **Update:** run the newer installer. To go back, run the older one. Accounts, files and backups stay.
 - **Uninstall:** in Windows's settings, under Apps. Your data stays in the folder above, and a new installation finds it again. Delete the folder yourself if you don't want it anymore.
 
@@ -46,18 +46,26 @@ Make a folder on a USB drive, such as `E:\Church Show Sync`. On the admin page, 
 For a folder on another computer or a NAS, type its full path, such as `\\nas\backups\church-show`. The server can't see drive letters that a person set up for a network folder. If the folder needs a name and password:
 
 1. Make an account on the NAS that can open only that folder.
-2. Open Notepad with **Run as administrator**, and save a file named `server.env` in the data folder:
+2. Open Notepad with **Run as administrator** and type these lines, with your own account:
 
    ```sh
    SYNC_BACKUP_COPY_USER=nas\churchbackup
    SYNC_BACKUP_COPY_PASSWORD=its password
    ```
 
-3. Restart the computer, and choose the folder on the admin page.
+3. Choose **Save as**. Set the file type to **All files**, or Notepad adds `.txt` to the name and the server doesn't find it. Type this as the file name:
+
+   ```
+   C:\ProgramData\Church Show Sync\server.env
+   ```
+
+4. Restart the computer, and choose the folder on the admin page.
+
+The password is stored as you typed it. Only the server and administrators can open the file.
 
 ### Use commands and settings on Windows
 
-Open a terminal with **Run as administrator** for the [commands](#commands), such as `suite-sync backup`. The [settings](#settings) go in `server.env` in the data folder, one on each line. Restart the server after you change them:
+Open a terminal with **Run as administrator** for the [commands](#commands), such as `suite-sync backup`. The [settings](#settings) go in `server.env` in the data folder, one on each line. [Keep a Second Copy on Windows](#keep-a-second-copy-on-windows) says how to make that file. Restart the server after you change them:
 
 ```sh
 net stop ChurchShowSync
@@ -76,11 +84,15 @@ net start ChurchShowSync
    net start ChurchShowSync
    ```
 
-4. Everyone's accounts and libraries are there again. The new server has another key, so on computers that were connected on your network, remove the server in Church Show and add it again with the new Server Code.
+4. Open **Church Show Sync** in the Start menu and sign in. Under Settings, choose the Second Copy folder again, because the old path isn't on this computer, and type the mail password again if you use email.
+
+5. Connect the computers:
+   - **With a web address:** make it lead to the new server, as under [Add a web address on Windows](#add-a-web-address-on-windows). Computers that signed in with it then carry on by themselves. Until then they can't sync.
+   - **Without one:** the new server has another key, so each computer has to be connected again. In Church Show, open Settings and **Account**. Choose **Sign Out**, then **Remove**, then **Add Server…**, and compare the new Server Code. The computer downloads everything again.
 
 ### Add a web address on Windows
 
-The installed server doesn't get a certificate by itself. Use a reverse proxy or tunnel on the same computer, and send it to `http://127.0.0.1:8099`. Set `SYNC_TRUSTED_PROXIES=127.0.0.1` in `server.env`. Then type the address on the admin page, under Local Connections in Settings. Computers learn it the next time they connect on your network.
+The installed server doesn't get a certificate by itself. Use a reverse proxy or tunnel on the same computer, and send it to `http://127.0.0.1:8099`. Set `SYNC_TRUSTED_PROXIES=127.0.0.1` in `server.env`, and also `SYNC_BEHIND_CLOUDFLARE=1` for a Cloudflare tunnel, and restart the server. Then type the address on the admin page, under Local Connections in Settings. Computers learn it the next time they connect on your network.
 
 ## Set it up with Docker
 

@@ -61,7 +61,7 @@ func (l *LogFile) Write(b []byte) (int, error) {
 		l.f.Close()
 		l.f = nil
 		// If it can't be moved now, it grows a little more and the next line tries again.
-		_ = os.Rename(l.Path(), filepath.Join(l.dir, "server-before.log"))
+		_ = moveFile(l.Path(), filepath.Join(l.dir, "server-before.log"))
 	}
 	if l.f == nil {
 		if err := l.open(); err != nil {
