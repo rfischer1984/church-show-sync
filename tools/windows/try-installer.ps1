@@ -124,11 +124,13 @@ try {
     Say 'Updating, with rights that somebody changed'
     icacls "$data\sync.sqlite" /grant '*S-1-1-0:R' | Out-Null
     # An open Services window holds the service like this.
-    $window = [ServiceProcess.ServiceController]::new('ChurchShowSync'); $window.ServiceHandle | Out-Null
+    $window = [ServiceProcess.ServiceController]::new('ChurchShowSync'); $held = $window.ServiceHandle
     Msi '/i' $Now
     Get-Running | Out-Null; Check-Closed; Check-Library
     $left = (Get-Acl "$data\sync.sqlite").Access | Where-Object { -not $_.IsInherited }
     Check (-not $left) "the database kept rights of its own: $($left | Out-String)"
+    Check ((Get-NetFirewallRule -DisplayName 'Church Show Sync, *').Count -eq 2) 'the update lost a firewall rule'
+    Check ([Environment]::GetEnvironmentVariable('PATH', 'Machine') -like '*Church Show Sync*') 'the update lost PATH'
     $apps = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Church Show Sync'
     Check (@($apps).Count -eq 1) "Windows lists $(@($apps).Count) of them"
 
@@ -136,7 +138,7 @@ try {
     Msi '/i' $Before; Get-Running | Out-Null; Check-Library
     Check (Test-Path $program) 'going back left no program'
     Msi '/i' $Now; Get-Running | Out-Null; Check-Library
-    $window.Close()
+    $held.Close(); $window.Close()
 
     Say 'Repairing it'
     Stop-Service ChurchShowSync; Remove-Item $program

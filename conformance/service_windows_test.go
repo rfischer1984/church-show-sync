@@ -312,11 +312,23 @@ func TestWindowsService(t *testing.T) {
 		if err != nil || !strings.Contains(string(event), "Run the installer again") {
 			t.Fatalf("Windows's event log: %v: %s", err, event)
 		}
-		// A file that was moved here with its own list: the server closes it by itself.
+		// A file that was moved here with its own list: when the server may, it closes the file itself.
 		s.closed("")
 		const everybody = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GR;;;WD)"
-		db := filepath.Join(s.data(), "sync.sqlite")
+		sid, _, _, err := windows.LookupSID("", serviceAccount)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, notes := filepath.Join(s.data(), "sync.sqlite"), filepath.Join(s.data(), "notes.txt")
+		if err := os.WriteFile(notes, []byte("somebody's"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		s.mayOpen(db, everybody)
+		if said := s.refused(); !strings.Contains(said, "sync.sqlite") || !strings.Contains(said, "Repair") {
+			t.Fatalf("the log: %s", said)
+		}
+		s.mayOpen(notes, everybody) // not the server's, so that's no reason not to start
+		s.mayOpen(db, everybody+"(A;;FA;;;"+sid.String()+")")
 		s.running()
 		s.end()
 		if list := rights(t, db); strings.Contains(list, ";WD)") || !strings.Contains(s.logged(), "could open") {
@@ -332,7 +344,7 @@ func TestWindowsService(t *testing.T) {
 		}
 		expect(t, s.call("GET", "/health", "", nil), 200, "the installer starts it")
 		s.end()
-		for _, path := range []string{s.data(), db, deep} {
+		for _, path := range []string{s.data(), db, deep, notes} {
 			if list := rights(t, path); strings.Contains(list, ";WD)") || strings.Contains(list, ";BU)") {
 				t.Errorf("%s: %s", path, list)
 			}

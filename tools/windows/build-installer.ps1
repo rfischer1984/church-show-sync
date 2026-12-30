@@ -30,7 +30,7 @@ try {
         $sum = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($file)))
         if ($sum -ne $sums[$name]) { throw "$name isn't the package it should be: $sum" }
         if ($name -ne 'wix') {
-            Expand-Archive $file (Join-Path $work $name)
+            [IO.Compression.ZipFile]::ExtractToDirectory($file, (Join-Path $work $name))
             $dll = Get-ChildItem (Join-Path $work $name) -Recurse -Filter "$name.dll" | Select-Object -First 1
             if (-not $dll) { throw "there's no $name.dll in its package" }
             $extensions += '-ext', $dll.FullName

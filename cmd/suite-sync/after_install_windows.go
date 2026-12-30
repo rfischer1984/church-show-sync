@@ -54,10 +54,13 @@ func afterInstall() error {
 	}
 	// Not SYNC_DATA: this has every right on the computer, and gives all that's in the folder to the
 	// server.
-	if err := server.CloseDataFolder(installation.DataFolder(), account); err != nil {
-		return errors.Join(settings, err)
+	closed := server.CloseDataFolder(installation.DataFolder(), account)
+	if errors.Is(closed, server.ErrNotOurFolder) {
+		return errors.Join(settings, closed)
 	}
-	return errors.Join(settings, start(s))
+	// Also after another error, such as one damaged file: the server looks for itself, and a church
+	// shouldn't be without it for that.
+	return errors.Join(settings, closed, start(s))
 }
 
 // setService sets what the installer's own table for services can't.

@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"suitesync/internal/installation"
 )
 
 // opens is the rights that matter: reading, changing, removing, and changing the list or the owner.
@@ -46,14 +48,16 @@ func CheckDataFolder(data string) (notes []string, err error) {
 	}
 	service := me.User.Sid
 	trusted := []string{sidSystem, sidAdministrators, service.String()}
-	info, err := os.Lstat(data)
+	// It stays open until the server ends, so nobody can put another folder in its place after this.
+	h, what, err := openItself(data, readRights)
 	if err != nil {
 		return nil, fmt.Errorf("can't open the server's data folder: %w", err)
 	}
-	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-		return nil, notOurs(data, "is a link to another place")
+	if what != aFolder {
+		windows.CloseHandle(h)
+		return nil, fmt.Errorf("the server didn't start, because %s is a link to another place, and somebody else could have made it: %w. The server's data must be in a real folder there. Remove the link, and run the installer again", data, ErrNotOurFolder)
 	}
-	sd, err := windows.GetNamedSecurityInfo(data, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
 		return nil, fmt.Errorf("can't read who may open %s: %w", data, err)
 	}
@@ -62,7 +66,7 @@ func CheckDataFolder(data string) (notes []string, err error) {
 		return nil, fmt.Errorf("can't read who owns %s: %w", data, err)
 	}
 	if !slices.Contains(trusted, owner.String()) {
-		return nil, notOurs(data, "belongs to "+accountName(owner))
+		return nil, notOurs(data, accountName(owner))
 	}
 	groups, people, err := letIn(sd, trusted)
 	if err != nil {
@@ -93,15 +97,19 @@ func CheckDataFolder(data string) (notes []string, err error) {
 			return nil, fmt.Errorf("can't read who may open %s: %w", path, err)
 		}
 		if len(groups) > 0 {
-			err := errors.New("it's a link to another place")
-			if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
-				err = closeAgain(path, service)
+			link := e.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0
+			switch {
+			case !isServers(e.Name()):
+				notes = append(notes, names(groups)+" can open "+path+". It isn't one of the server's files, so the server left it as it is")
+			case link:
+				return nil, fmt.Errorf("other people who use this computer could read what the server keeps, so it didn't start: %s can open the place that %s leads to. Give that folder the same rights as %s, in its Properties under Security, and start the server again",
+					names(groups), path, data)
+			case closeAgain(path, service) == nil:
+				notes = append(notes, names(groups)+" could open "+path+", so the server closed it to them")
+			default:
+				return nil, fmt.Errorf("other people who use this computer could read what the server keeps, so it didn't start: %s can open %s. Run the installer again and choose Repair",
+					names(groups), path)
 			}
-			if err != nil {
-				return nil, fmt.Errorf("other people who use this computer could read what the server keeps, so it didn't start: %s can open %s, and the server can't change that: %w. Run the installer again and choose Repair",
-					names(groups), path, err)
-			}
-			notes = append(notes, names(groups)+" could open "+path+", so the server closed it to them")
 		} else if len(people) > 0 {
 			notes = append(notes, names(people)+" can open "+path)
 		}
@@ -111,9 +119,21 @@ func CheckDataFolder(data string) (notes []string, err error) {
 
 // notOurs: anybody can make a folder in ProgramData before the installer does, with a database and
 // an admin of their own in it.
-func notOurs(data, why string) error {
-	return fmt.Errorf("the server didn't start, because the data folder %s %s, so somebody else could read and change everything in it: %w. If you don't know where it's from, rename it and run the installer again. If you put it there yourself, open a terminal with Run as administrator, run this, and then run the installer again: %s",
-		data, why, ErrNotOurFolder, fmt.Sprintf(`icacls "%s" /setowner *%s`, data, sidAdministrators))
+func notOurs(data, owner string) error {
+	return fmt.Errorf("the server didn't start, because the data folder %s belongs to %s, so somebody else could read and change everything in it: %w. If you don't know where it's from, rename it and run the installer again. If you put it there yourself, open a terminal with Run as administrator, run this, and then run the installer again: %s",
+		data, owner, ErrNotOurFolder, fmt.Sprintf(`icacls "%s" /setowner *%s`, data, sidAdministrators))
+}
+
+// isServers: the server keeps something under this name in its data folder. Anything else there was
+// put there by an administrator, and must not keep the server from starting.
+func isServers(name string) bool {
+	for _, own := range []string{"sync.sqlite", "blobs", "backups", "safety-copies", "restore", "before-restore",
+		installation.LogFolder, envFile, identityFile, mailPasswordFile, installation.SetupCodeFile} {
+		if strings.HasPrefix(strings.ToLower(name), own) {
+			return true
+		}
+	}
+	return false
 }
 
 func names(accounts []*windows.SID) string {

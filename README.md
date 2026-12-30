@@ -361,7 +361,7 @@ Set these under `environment` in `compose.yaml`, or in `server.env` on Windows. 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `SYNC_DATA` | `data` (`/data` in Docker, `C:\ProgramData\Church Show Sync` when installed on Windows) | Folder for the database and files |
+| `SYNC_DATA` | `data` (`/data` in Docker, `C:\ProgramData\Church Show Sync` when installed on Windows) | Folder for the database and files. Don't change it on a server that was installed on Windows |
 | `SYNC_ADDR` | `0.0.0.0:8099` (`127.0.0.1:8099` when installed on Windows) | Address and port the server listens on |
 | `SYNC_TRUSTED_PROXIES` | none | Addresses or ranges of your reverse proxies, separated by commas |
 | `SYNC_BEHIND_CLOUDFLARE` | off | Set to `1` when the server is behind Cloudflare |

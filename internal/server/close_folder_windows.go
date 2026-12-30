@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -43,7 +45,7 @@ func CloseDataFolder(data string, service *windows.SID) error {
 	if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		return fmt.Errorf("can't make the data folder %s: %w", data, err)
 	}
-	h, what, err := openItself(data)
+	h, what, err := openItself(data, changeRights)
 	if err != nil {
 		return fmt.Errorf("can't open the data folder %s: %w", data, err)
 	}
@@ -66,8 +68,8 @@ func CloseDataFolder(data string, service *windows.SID) error {
 		return fmt.Errorf("can't set who may open %s: %w", data, err)
 	}
 	// What's inside gets the same. Windows would do that by itself, but it follows names.
-	folder, err1 := windows.SecurityDescriptorFromString("O:BA" + closedList("AI", "OICIID", service))
-	file, err2 := windows.SecurityDescriptorFromString("O:BA" + closedList("AI", "ID", service))
+	folder, err1 := windows.SecurityDescriptorFromString("O:BA" + closedList("ARAI", "OICIID", service))
+	file, err2 := windows.SecurityDescriptorFromString("O:BA" + closedList("ARAI", "ID", service))
 	if err := errors.Join(err1, err2); err != nil {
 		return err
 	}
@@ -79,22 +81,27 @@ func closedList(list, each string, service *windows.SID) string {
 	return "D:" + list + "(A;" + each + ";FA;;;SY)(A;" + each + ";FA;;;BA)(A;" + each + ";FA;;;" + service.String() + ")"
 }
 
-// closeInside needs dir to be open already, so that nobody can put another folder in its place.
+// closeInside needs dir to be open already, so that nobody can put another folder in its place. It
+// goes on after an error, so one damaged file doesn't leave the rest open.
 func closeInside(dir string, folder, file *windows.SECURITY_DESCRIPTOR) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("can't look into %s: %w", dir, err)
 	}
+	var failed []error
 	for _, e := range entries {
 		if err := closeEntry(filepath.Join(dir, e.Name()), folder, file); err != nil {
-			return err
+			failed = append(failed, err)
 		}
 	}
-	return nil
+	if n := len(failed); n > 5 {
+		failed = append(failed[:5], fmt.Errorf("and %d more in %s", n-5, dir))
+	}
+	return errors.Join(failed...)
 }
 
 func closeEntry(path string, folder, file *windows.SECURITY_DESCRIPTOR) error {
-	h, what, err := openItself(path)
+	h, what, err := openItself(path, changeRights)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -109,13 +116,37 @@ func closeEntry(path string, folder, file *windows.SECURITY_DESCRIPTOR) error {
 	case aFolder:
 		want = folder
 	}
-	if err := setRights(h, want); err != nil {
-		return fmt.Errorf("can't set who may open %s: %w", path, err)
+	if !hasRights(h, want) {
+		if err := setRights(h, want); err != nil {
+			return fmt.Errorf("can't set who may open %s: %w", path, err)
+		}
 	}
 	if what == aFolder {
 		return closeInside(path, folder, file)
 	}
 	return nil
+}
+
+// hasRights: h has this list already, and an owner that is on it. Most of a large library does.
+func hasRights(h windows.Handle, want *windows.SECURITY_DESCRIPTOR) bool {
+	has, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false
+	}
+	owner, _, err := has.Owner()
+	if err != nil || owner == nil {
+		return false
+	}
+	entries := func(sd *windows.SECURITY_DESCRIPTOR) string {
+		_, list, _ := strings.Cut(sd.String(), "D:")
+		_, list, _ = strings.Cut(list, "(")
+		return list
+	}
+	short := map[string]string{sidSystem: ";SY)", sidAdministrators: ";BA)"}[owner.String()]
+	if short == "" {
+		short = ";" + owner.String() + ")"
+	}
+	return entries(has) == entries(want) && strings.Contains(entries(want), short)
 }
 
 type kind int
@@ -126,15 +157,25 @@ const (
 	aLink
 )
 
-// openItself opens a file or folder to change its rights, and a link itself and not what it leads
-// to. While a folder is open, it can't be renamed or removed.
-func openItself(path string) (windows.Handle, kind, error) {
+const (
+	readRights   = windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES
+	changeRights = readRights | windows.WRITE_DAC | windows.WRITE_OWNER
+)
+
+// openItself opens a file or folder, and a link itself and not what it leads to. While a folder is
+// open, it can't be renamed or removed.
+func openItself(path string, access uint32) (h windows.Handle, what kind, err error) {
+	err = patiently(func() error { h, what, err = openItselfNow(path, access); return err })
+	return h, what, err
+}
+
+func openItselfNow(path string, access uint32) (windows.Handle, kind, error) {
 	name, err := windows.UTF16PtrFromString(longPath(path))
 	if err != nil {
 		return 0, 0, err
 	}
 	open := func(more uint32) (windows.Handle, error) {
-		return windows.CreateFile(name, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER|windows.FILE_READ_ATTRIBUTES|more,
+		return windows.CreateFile(name, access|more,
 			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
 			windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	}
@@ -153,7 +194,7 @@ func openItself(path string) (windows.Handle, kind, error) {
 		return 0, 0, err
 	}
 	switch {
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && leadsElsewhere(h):
 		return h, aLink, nil
 	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && busy:
 		windows.CloseHandle(h)
@@ -162,6 +203,16 @@ func openItself(path string) (windows.Handle, kind, error) {
 		return h, aFolder, nil
 	}
 	return h, aFile, nil
+}
+
+// leadsElsewhere: Windows also marks other files this way, such as ones it stores compressed.
+func leadsElsewhere(h windows.Handle) bool {
+	var info struct{ attributes, tag uint32 } // FILE_ATTRIBUTE_TAG_INFO
+	if err := windows.GetFileInformationByHandleEx(h, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		return true
+	}
+	const nameSurrogate = 0x20000000
+	return info.tag&nameSurrogate != 0
 }
 
 // longPath lets Windows open paths over 260 characters.
@@ -181,15 +232,24 @@ func setRights(h windows.Handle, want *windows.SECURITY_DESCRIPTOR) error {
 	return windows.SetKernelObjectSecurity(h, windows.DACL_SECURITY_INFORMATION, want)
 }
 
-// closeAgain gives one file or folder in the data folder the rights it should have, and what's in
-// it too. The service does that at a start, so its own account becomes the owner.
+// closeAgain gives one file or folder in the data folder the rights it should have. The service does
+// that at a start. It can't when somebody else owns the file and never let the service in: only the
+// installer's Repair can. The owner stays, because the service may not be allowed to change it.
 func closeAgain(path string, service *windows.SID) error {
-	folder, err1 := windows.SecurityDescriptorFromString("O:" + service.String() + closedList("AI", "OICIID", service))
-	file, err2 := windows.SecurityDescriptorFromString("O:" + service.String() + closedList("AI", "ID", service))
-	if err := errors.Join(err1, err2); err != nil {
+	h, what, err := openItself(path, readRights|windows.WRITE_DAC)
+	if err != nil {
 		return err
 	}
-	return closeEntry(path, folder, file)
+	defer windows.CloseHandle(h)
+	each := map[kind]string{aFile: "ID", aFolder: "OICIID"}[what]
+	if each == "" {
+		return errors.New("it's a link to another place")
+	}
+	want, err := windows.SecurityDescriptorFromString(closedList("ARAI", each, service))
+	if err != nil {
+		return err
+	}
+	return windows.SetKernelObjectSecurity(h, windows.DACL_SECURITY_INFORMATION, want)
 }
 
 // enablePrivileges turns on what this account has but Windows keeps off until it's asked for. What
