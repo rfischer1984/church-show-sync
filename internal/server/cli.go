@@ -14,6 +14,9 @@ func CLIAddUser(a *App, email, name, hash string, admin bool) (User, error) {
 		u, err = accountsCreateUser(c, normalizeEmail(email), strings.TrimSpace(name), hash, admin)
 		return
 	})
+	if err == nil {
+		a.Config.removeSetupCode()
+	}
 	return u, err
 }
 

@@ -42,6 +42,8 @@ While it's announcing itself, the server sends its name, ID and port to everyone
 
 Until the first account is made, anyone who can open the server's address can see that it has none. Making the first admin needs the Setup Code from the server's log, so only people who can read the log can do it. The code changes at each start and stops working once there's an account.
 
+On Windows, an installed server keeps the code in a file in its data folder instead. Only the server and the computer's administrators can open it, and it's removed once there's an account. "Church Show Sync" in the Start menu asks for an administrator's permission, reads the code and opens the setup page with it. From then on, programs of the person who's signed in to Windows could read the code in the browser. So do the first setup in a Windows account you trust.
+
 ## What the server sends out
 
 Once a day the server asks GitHub for the newest version of this project. It sends no version number, church name or ID. GitHub sees the server's internet address. An admin can turn this off under Settings, or set `SYNC_UPDATE_CHECK` to `0`. If you set up email, the server also connects to your mail server.

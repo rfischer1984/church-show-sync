@@ -40,11 +40,17 @@
     <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
     <h1 id="setup-title">Set up this server</h1>
     <p class="who">This server has no accounts yet. Make the first admin account to start using it.</p>
-    <div class="notice">
+    <div class="notice" data-with="docker">
       <p class="row"><svg data-icon="alert"></svg><b>Expected your church's data here?</b></p>
       <p>Stop and check your setup. Docker starts an empty server when the setup file is moved to a folder with another name. Move it back, or give the folder its old name, then start the server again.</p>
     </div>
+    <p class="who" data-with="installed" hidden>Did this computer already have your church's server? Stop here. Its data folder was moved or removed. Put it back, or restore a backup, then restart the computer.</p>
     <form id="setup-form">
+      <div data-with="installed" hidden>
+        <label for="setup-server">Your church's name</label>
+        <input id="setup-server" type="text" autocomplete="organization" maxlength="100" aria-describedby="setup-server-help">
+        <small class="help" id="setup-server-help">Church Show lists this server by this name. Anyone on your network can see it. It's the computer's name until you change it.</small>
+      </div>
       <label for="setup-name">Your name</label>
       <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
       <label for="setup-email">Email</label>
@@ -56,10 +62,36 @@
       <input id="setup-repeat" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
       <label for="setup-code">Setup Code</label>
       <input class="secret" id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="setup-code-help">
-      <small class="help" id="setup-code-help">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</small>
+      <small class="help" id="setup-code-help"><span data-with="docker">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</span><span data-with="installed" hidden>To have it filled in, open Church Show Sync from the Start menu on the server's computer. The code changes each time the server starts.</span></small>
       <button class="primary wide" type="submit" id="setup-btn">Create Admin Account</button>
     </form>
     <div class="msg err" id="setup-msg" role="alert"></div>
+  </section>
+</main>
+
+<main class="signin" id="next" hidden>
+  <section class="signin-card" aria-labelledby="next-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="next-title" tabindex="-1">Your server is ready</h1>
+    <div class="flags" id="next-computer"></div>
+    <div id="next-steps">
+      <p class="who">Now connect your other computers. They need Church Show 0.91.0 or newer, and the same network as this one.</p>
+      <ol class="steps">
+        <li>Open Church Show on another computer.</li>
+        <li>In its Settings, choose <b>Add Server</b>.</li>
+        <li>Pick <b id="next-name"></b> from the list.</li>
+        <li>Church Show shows a Server Code. Go on only if it's this one:
+          <p class="server-code" id="next-code" role="img"></p></li>
+        <li>Sign in with the account you just made.</li>
+      </ol>
+      <p class="who">The code is also under Settings here. You can make accounts for other people under Users.</p>
+    </div>
+    <div class="warning" id="next-problem" hidden>
+      <p class="row"><svg data-icon="alert"></svg><b>Other computers can't connect yet</b></p>
+      <p id="next-problem-text"></p>
+      <p>The server keeps trying. Look under Settings, Local Connections, to see when it works.</p>
+    </div>
+    <button class="primary wide" type="button" id="next-btn">Open the Admin Page</button>
   </section>
 </main>
 
@@ -127,6 +159,7 @@
         <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
         <div id="version-flag-text"></div>
       </div>
+      <div class="flags" id="computer-flags"></div>
       <section class="banner" aria-labelledby="server-address">
         @SCENE@
         <p>Server</p>

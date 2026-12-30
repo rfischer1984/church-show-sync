@@ -68,7 +68,10 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .signin-card { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line-strong); border-radius: 16px; padding: 32px 28px; }
 .signin-card .logo { margin-bottom: 24px; }
 .signin-card h1 { font-size: 28px; }
-.signin-card .notice { margin: 18px 0; }
+.signin-card .notice, .signin-card .warning { margin: 18px 0; }
+.signin-card .server-code { font-size: clamp(22px, 6.4vw, 32px); }
+.signin-card .who + .who { margin-top: 10px; }
+.steps { margin: 16px 0; padding-left: 24px; display: grid; gap: 10px; overflow-wrap: anywhere; }
 
 /* Sidebar */
 .logo { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 22px; letter-spacing: -.02em; }
@@ -97,6 +100,10 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .warning { border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--err) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
 .warning .row { color: var(--err); }
 .warning p + p { margin-top: 4px; }
+.flags { display: grid; gap: 26px; }
+.flags:empty { display: none; }
+.signin-card .flags { gap: 12px; margin: 18px 0; }
+.signin-card .flags .warning { margin: 0; }
 .card > .warning, .card > .notice { margin: 10px 0; }
 
 /* News that needs no hurry */

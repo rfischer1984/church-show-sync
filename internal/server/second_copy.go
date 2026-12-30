@@ -137,8 +137,11 @@ func checkSecondFolder(cfg *Config, folder string) error {
 	info, err := os.Stat(folder)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return errors.New("There's no folder at " + folder + ". The server doesn't make it. If it's on a drive, connect the drive.")
+		return errors.New("There's no folder at " + folder + ". The server doesn't make it. If it's on a drive, connect the drive." + aboutFolder(folder))
 	case err != nil:
+		if more := aboutFolder(folder); more != "" {
+			return fmt.Errorf("the server can't open the folder: %w.%s", err, more)
+		}
 		return fmt.Errorf("the server can't open the folder: %w", err)
 	case !info.IsDir():
 		return errors.New(folder + " isn't a folder.")

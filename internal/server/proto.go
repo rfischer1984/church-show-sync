@@ -33,6 +33,9 @@ type LoginResponse struct {
 // SetupNeeded is whether the server still has no accounts. Anyone can ask, so it says no more.
 type SetupNeeded struct {
 	Needed bool `json:"needed"`
+	// ServerName is what an installed server is called until the first admin names it. It's here only
+	// while Needed, and never with Docker.
+	ServerName string `json:"server_name,omitempty"`
 }
 
 // SetupRequest makes the first admin. The answer is a LoginResponse.
@@ -42,6 +45,8 @@ type SetupRequest struct {
 	Password string `json:"password"`
 	// The Setup Code from the server's log.
 	Code string `json:"code"`
+	// ServerName is the church's name for an installed server. Others don't look at it.
+	ServerName *string `json:"server_name" serde:"default"`
 }
 
 // Hello is what the server tells anyone on a Local Connection.

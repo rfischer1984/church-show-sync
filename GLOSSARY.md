@@ -45,7 +45,7 @@ An uploaded file the server should have, but that is gone or damaged in both the
 _Avoid_: Missing file, orphan
 
 **Setup Code**:
-A one-time code in the server's log that proves the person making the first admin account runs the server.
+A one-time code in the server's log, or in an installed server's data folder, that proves the person making the first admin account runs the server.
 _Avoid_: Token, PIN
 
 **Local Connection**:

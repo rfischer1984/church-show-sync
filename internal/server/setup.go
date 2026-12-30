@@ -3,14 +3,23 @@ package server
 // Making the first admin in the browser. While the server has no accounts, the admin page shows
 // a setup form instead of sign-in. The Setup Code in the server's log proves that the person
 // filling it in runs the server.
+//
+// An installed server writes the code to a file in the data folder instead, which only the server
+// and administrators can open. The Start menu's program reads it there (internal/opener).
 
 import (
 	"crypto/subtle"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
+
+	"suitesync/internal/installation"
 )
 
 // setupCodeChars leaves out characters that look like another one: 0 and O, 1, I and L, 2 and Z,
@@ -23,15 +32,49 @@ func registerSetup(m *Mux, a *App) {
 	m.Route(a, "POST /v1/setup", setUp)
 }
 
-// OfferSetup makes a Setup Code and writes it to the log when the server has no accounts. Only
-// `serve` calls it, once, before the first request. The code is kept nowhere else.
+// OfferSetup makes a Setup Code and writes it to the log, or to an installed server's file, when the
+// server has no accounts. Only `serve` calls it, once, before the first request. Each start has its
+// own code, so one from an old file or log never works.
 func OfferSetup(a *App) error {
+	a.Config.removeSetupCode()
 	if any, err := anyAccount(a); err != nil || any {
 		return err
 	}
 	a.setupCode = dashed(randomText(setupCodeChars, 12))
+	if a.Config.Installed {
+		err := writeSetupCode(a.Config.setupCodeFile(), a.setupCode)
+		if err == nil {
+			slog.Info("This server has no accounts yet. To make the first admin, open Church Show Sync in the Start menu. The Setup Code is in " + a.Config.setupCodeFile())
+			return nil
+		}
+		slog.Warn("couldn't write the file with the Setup Code: " + err.Error())
+	}
 	slog.Info(fmt.Sprintf("This server has no accounts yet. To make the first admin, open /admin on your server's address and type this Setup Code: %s", a.setupCode))
 	return nil
+}
+
+func (c *Config) setupCodeFile() string {
+	return filepath.Join(c.Data, installation.SetupCodeFile)
+}
+
+// writeSetupCode makes a new file, so it has the folder's list of who may open it.
+func writeSetupCode(path, code string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(code + "\n")
+	return errors.Join(err, f.Close())
+}
+
+// removeSetupCode removes an installed server's file with the code, if it's there.
+func (c *Config) removeSetupCode() {
+	if !c.Installed {
+		return
+	}
+	if err := removeFile(c.setupCodeFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("couldn't remove the file with the Setup Code, which is of no more use: " + err.Error())
+	}
 }
 
 // dashed is a code of 12 characters as people read it.
@@ -57,7 +100,11 @@ func setupNeeded(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, SetupNeeded{Needed: open})
+	answer := SetupNeeded{Needed: open}
+	if open && a.Config.Installed {
+		answer.ServerName = a.serverName()
+	}
+	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
 
@@ -96,10 +143,20 @@ func setUp(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := CheckNewPassword(req.Password); err != nil {
 		return authErr(authBad, err.Error())
 	}
+	named := LocalSave{Name: req.ServerName}
+	if !a.Config.Installed {
+		named.Name = nil
+	}
+	if err := named.check(); err != nil {
+		return err
+	}
 	if !a.Limiter.AttemptFrom(ip) {
 		return authErr(authWait, "Too many tries. Wait 15 minutes and try again.")
 	}
 	if subtle.ConstantTimeCompare([]byte(plainCode(req.Code)), []byte(plainCode(a.setupCode))) != 1 {
+		if a.Config.Installed {
+			return authErr(authRefused, "That Setup Code isn't right. It changes each time the server starts. Close this page and open Church Show Sync in the Start menu again.")
+		}
 		return authErr(authRefused, "That Setup Code isn't right. Use the newest one in the server's log.")
 	}
 	hash, err := hashSlow(a, req.Password)
@@ -116,6 +173,13 @@ func setUp(a *App, w http.ResponseWriter, r *http.Request) error {
 	}
 	if made == nil {
 		return done
+	}
+	a.Config.removeSetupCode()
+	if named.Name != nil && *named.Name != a.serverName() {
+		if err := a.saveLocal(&named, &made.User); err != nil {
+			// The account is made, and Settings has the name too.
+			slog.Error("couldn't save the server's name: " + err.Error())
+		}
 	}
 	made.Token = token
 	writeJSON(w, http.StatusCreated, made)

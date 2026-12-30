@@ -5,6 +5,7 @@ import { api, load, type Current } from './api.js';
 import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
 import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
+import { resetComputer, showComputer } from './computer.js';
 import { resetSpace, showSpaceOnDashboard } from './disk-space.js';
 import { resetServerVersion, showVersionOnDashboard } from './server-version.js';
 import type { Account, AdminDevices, BackupsInfo, EmailInfo, Health, ServerVersionInfo, Teams } from './types.js';
@@ -92,6 +93,7 @@ export function showDashboard(): void {
   void load(dashSay, loadBackupWarning);
   void load(dashSay, loadEmailWarning);
   void load(dashSay, loadServerVersion);
+  void load(dashSay, current => showComputer('computer-flags', current));
   void loadReleases();
 }
 
@@ -103,5 +105,6 @@ export function resetDashboard(): void {
   $('email-flag').hidden = true;
   resetSpace();
   resetServerVersion();
+  resetComputer();
   dashSay('');
 }
