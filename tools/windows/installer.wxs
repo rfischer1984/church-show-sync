@@ -1,0 +1,120 @@
+<!-- The Windows installer. build-installer.ps1 builds it; try-installer.ps1 tries it.
+     docs/DEVELOPING.md says what has to stay the same between versions. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+  <Package Name="Church Show Sync" Manufacturer="Raymond Fischer" Version="$(Version)"
+           UpgradeCode="7C0C0C1E-5B0B-4E0C-9C53-2B9C6E1D4A71" Scope="perMachine" InstallerVersion="500" Compressed="yes">
+    <SummaryInformation Description="Church Show Sync $(Version)" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- A newer installer updates, and an older one goes back. The program is always replaced, also
+         by an older one: Windows decides that before the installed version is removed. -->
+    <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize" />
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <Property Id="WINDOWSMAJOR">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentMajorVersionNumber" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR (VersionNT64 AND WINDOWSMAJOR)" Message="Church Show Sync needs 64-bit Windows 10 or later, or Windows Server 2019 or later." />
+
+    <Icon Id="Logo" SourceFile="$(Payload)\logo.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Logo" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/rfischer1984/church-show-sync" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Church Show Sync" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="Everything" Directory="INSTALLFOLDER">
+      <Component Id="Server" Guid="0E5C2C0B-6C2F-4E43-8C9A-6D3B1B0B7E10">
+        <File Id="ServerProgram" Source="$(Payload)\suite-sync.exe" KeyPath="yes" />
+        <!-- internal/server/installed_windows.go knows the server by this name and this program. -->
+        <ServiceInstall Name="ChurchShowSync" DisplayName="Church Show Sync" Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"
+                        Description="Keeps the services, songs and media of a church's Church Show computers the same."
+                        Account="NT SERVICE\ChurchShowSync" Arguments="serve">
+          <ServiceConfig ServiceSid="unrestricted" PreShutdownDelay="20000" OnInstall="yes" OnReinstall="yes" />
+        </ServiceInstall>
+        <!-- after-install starts it. A server that can't start must not undo the installation. -->
+        <ServiceControl Name="ChurchShowSync" Stop="both" Remove="uninstall" Wait="yes" />
+        <!-- Never on public networks. Two rules, because one can't name two kinds of network here. -->
+        <fw:FirewallException Id="LocalPrivate" Name="Church Show Sync, Local Connections (private)" Program="[#ServerProgram]" Protocol="tcp" Port="47811" Profile="private" Scope="any" IgnoreFailure="yes" />
+        <fw:FirewallException Id="LocalDomain" Name="Church Show Sync, Local Connections (domain)" Program="[#ServerProgram]" Protocol="tcp" Port="47811" Profile="domain" Scope="any" IgnoreFailure="yes" />
+        <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\Church Show Sync">
+          <RegistryValue Name="EventMessageFile" Type="expandable" Value="%SystemRoot%\System32\EventCreate.exe" />
+          <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
+        </RegistryKey>
+        <!-- For suite-sync in a terminal. -->
+        <Environment Id="Terminal" Name="PATH" Value="[INSTALLFOLDER]" Part="last" System="yes" Action="set" Permanent="no" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Church Show Sync">
+      <ComponentGroupRef Id="Everything" />
+    </Feature>
+
+    <!-- The data folder isn't in here, so uninstalling can't remove it. -->
+    <CustomAction Id="AfterInstall" FileRef="ServerProgram" ExeCommand="after-install" Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="AfterInstall" Before="InstallFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+    <UI Id="Setup">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="14" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="10" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="Minimal" />
+      <DialogRef Id="CancelDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="StartDlg" Width="370" Height="200" Title="Church Show Sync">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="330" Height="24" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Church Show Sync $(Version)" />
+        <Control Id="New" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED"
+                 Text="This makes this computer a sync server for Church Show. It runs in the background and starts with the computer.&#13;&#10;&#13;&#10;Leave this computer on whenever others should sync." />
+        <Control Id="Update" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT Installed AND WIX_UPGRADE_DETECTED"
+                 Text="This replaces the version of Church Show Sync on this computer. Accounts, files and backups stay.&#13;&#10;&#13;&#10;Computers can't sync for a minute. Presenting goes on." />
+        <Control Id="Same" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="Installed"
+                 Text="This version is installed already. Repair puts the program and its rights back in order. Accounts, files and backups stay.&#13;&#10;&#13;&#10;To remove it, use Apps in Windows's settings." />
+        <Control Id="Line" Type="Line" X="0" Y="156" Width="370" Height="0" />
+        <Control Id="Install" Type="PushButton" X="220" Y="168" Width="62" Height="18" ElevationShield="yes" Default="yes" Text="Install" Hidden="yes" ShowCondition="NOT Installed">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Repair" Type="PushButton" X="220" Y="168" Width="62" Height="18" ElevationShield="yes" Text="Repair" Hidden="yes" ShowCondition="Installed">
+          <Publish Event="ReinstallMode" Value="amus" Order="1" />
+          <Publish Event="Reinstall" Value="ALL" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="290" Y="168" Width="62" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="DoneDlg" Width="370" Height="200" Title="Church Show Sync">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="330" Height="24" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Church Show Sync is installed" />
+        <Control Id="Next" Type="Text" X="20" Y="54" Width="330" Height="70" Transparent="yes" NoPrefix="yes"
+                 Text="Finish opens it in your browser. You find it again in the Start menu, under Church Show Sync." />
+        <Control Id="Line" Type="Line" X="0" Y="156" Width="370" Height="0" />
+        <Control Id="Finish" Type="PushButton" X="290" Y="168" Width="62" Height="18" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="PrepareDlg" After="AppSearch" />
+        <Show Dialog="StartDlg" Before="ProgressDlg" Condition="NOT REMOVE" />
+        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+        <Show Dialog="DoneDlg" OnExit="success" />
+        <Show Dialog="UserExit" OnExit="cancel" />
+        <Show Dialog="FatalError" OnExit="error" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

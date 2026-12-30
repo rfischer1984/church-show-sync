@@ -2,4 +2,5 @@
 
 package main
 
-func ranAsService() bool { return false }
+func ranAsService() bool    { return false }
+func ranAfterInstall() bool { return false }

@@ -72,7 +72,8 @@ func CheckDataFolder(data string) (also []string, err error) {
 			if !slices.Contains(trusted, owner.String()) {
 				// An owner can always change the list. Anybody can make a folder in ProgramData before
 				// the installer does.
-				return nil, tooOpen(path, accountName(owner), "owns", fmt.Sprintf(`icacls "%s" /setowner *%s`, path, sidAdministrators))
+				return nil, fmt.Errorf("the server didn't start, because the data folder %s belongs to %s, who could read and change everything in it. If you know that the folder is right, open a terminal with Run as administrator, run this, and then run the installer again: %s",
+					path, accountName(owner), fmt.Sprintf(`icacls "%s" /setowner *%s`, path, sidAdministrators))
 			}
 		}
 		groups, people, err := letIn(sd, trusted)
@@ -87,7 +88,7 @@ func CheckDataFolder(data string) (also []string, err error) {
 					fix += " /remove:g *" + sid.String()
 				}
 			}
-			return nil, tooOpen(path, strings.Join(names, ", "), "can open", fix)
+			return nil, tooOpen(path, strings.Join(names, ", "), fix)
 		}
 		for _, sid := range people {
 			also = append(also, accountName(sid)+" can open "+path)
@@ -96,8 +97,8 @@ func CheckDataFolder(data string) (also []string, err error) {
 	return also, nil
 }
 
-func tooOpen(path, who, does, fix string) error {
-	return fmt.Errorf("other people who use this computer could read the accounts, the server's key and everyone's files, so the server didn't start: %s %s %s. Run the installer again to repair that. Or open a terminal with Run as administrator, run this, and start the server again: %s", who, does, path, fix)
+func tooOpen(path, who, fix string) error {
+	return fmt.Errorf("other people who use this computer could read the accounts, the server's key and everyone's files, so the server didn't start: %s can open %s. Run the installer again to repair that. Or open a terminal with Run as administrator, run this, and start the server again: %s", who, path, fix)
 }
 
 // letIn is who a list lets in beside the trusted ones: groups of people, and single accounts.

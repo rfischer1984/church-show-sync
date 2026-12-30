@@ -44,7 +44,7 @@ On your own computer:
 var flags = []string{"--admin", "--password-stdin"}
 
 func main() {
-	if ranAsService() {
+	if ranAsService() || ranAfterInstall() {
 		return
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
