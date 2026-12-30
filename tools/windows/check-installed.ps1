@@ -81,6 +81,11 @@ Check 'The firewall lets in private and domain networks only' {
 }
 $kinds = @(Get-NetConnectionProfile | ForEach-Object { "$($_.NetworkCategory)" })
 Add "      This computer's networks are: $($kinds -join ', ')"
+# The ones with a router are where other computers are. A public one keeps them out.
+$routed = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty InterfaceIndex -Unique)
+$church = @(Get-NetConnectionProfile | Where-Object { $routed -contains $_.InterfaceIndex } | ForEach-Object { "$($_.NetworkCategory)" })
+Add "      With a router: $($church -join ', ')"
+if ($church -and -not ($church | Where-Object { $_ -ne 'Public' })) { Add '      NOTE  Windows keeps other computers out, because that network is Public. The admin page should say so too.' }
 
 Add ''; Add 'Local Connections'
 Check 'It listens on port 47811' { if (Get-NetTCPConnection -State Listen -LocalPort 47811 -ErrorAction SilentlyContinue) { $true } else { 'nothing listens there' } }
