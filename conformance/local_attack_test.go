@@ -220,3 +220,99 @@ func TestUnfinishedRequestsCantHoldUpTheOrdinaryListener(t *testing.T) {
 	}
 	stillHeld(t, held, "a computer")
 }
+
+// Two accounts at one address keep as many connections as they can. They don't lock anybody out, and
+// an admin can end them without a restart.
+func TestSignedOutLocalConnectionsEnd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such limit")
+	}
+	t.Parallel()
+	address, on := localOn(t)
+	s := &T{t: t, dir: t.TempDir(), extra: on, openFiles: 256}
+	s.start()
+	t.Cleanup(s.stop)
+	s.userAs("admin@x.org", true)
+	for _, name := range []string{"pat", "sam", "kim"} {
+		s.user(name + "@x.org")
+	}
+	local := s.overLocal(address, keyAt(t, address))
+	local.client.Transport.(*http.Transport).DisableKeepAlives = true
+	admin := s.login("admin@x.org", "suite-admin", "Admin page")
+	kim := local.login("kim@x.org", "churchshow", "Kim's Mac")
+
+	// Each has one held request; the others are idle.
+	ask := func(token, path string) *tls.Conn {
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", address, &tls.Config{InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n\r\n", path, token)
+		return conn
+	}
+	fill := func(token string) (conns []*tls.Conn) {
+		first := ask(token, "/v1/wait") // told at once to check everything
+		b := make([]byte, 2000)
+		_ = first.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, err := first.Read(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, body, _ := strings.Cut(string(b[:n]), "\r\n\r\n")
+		var v any
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatalf("%v: %s", err, b[:n])
+		}
+		conns = append(conns, ask(token, "/v1/wait?seconds=50&since="+get(v, "marker").(string)))
+		for range 60 {
+			conn := ask(token, "/v1/server")
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err := conn.Read(b); err != nil {
+				t.Fatal(err)
+			}
+			conns = append(conns, conn)
+		}
+		return conns
+	}
+	open := func(conns []*tls.Conn, within time.Duration) (n int) {
+		until := time.Now().Add(within)
+		for _, conn := range conns {
+			_ = conn.SetReadDeadline(until)
+			if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
+				n++
+			}
+		}
+		return n
+	}
+	patsToken, samsToken := local.login("pat@x.org", "churchshow", "Pat's Mac"), local.login("sam@x.org", "churchshow", "Sam's Mac")
+	pats, sams := fill(patsToken), fill(samsToken)
+	for range 60 {
+		eq(t, local.call("GET", "/v1/me", kim, nil).Code, 200, "somebody else at that address")
+	}
+	kims := local.listen("Kim", kim).hold(30)
+	if n := open(pats, 200*time.Millisecond); n < 50 {
+		t.Fatalf("only %d of Pat's connections are open", n)
+	}
+
+	expect(t, s.json("PATCH", "/v1/admin/accounts/"+s.userID(patsToken), admin, M{"disabled": true}), 200, "turn Pat's account off")
+	eq(t, open(pats, time.Second), 0, "Pat's connections, at once")
+	s.cli("", "user", "disable", "sam@x.org") // beside the server, which sees it within 5 seconds
+	eq(t, open(sams, 7*time.Second), 0, "Sam's connections")
+	stillHeld(t, kims, "Kim")
+
+	// Signing out gets its answer, and then the connection ends.
+	leaving := ask(kim, "/v1/server")
+	b := make([]byte, 2000)
+	_ = leaving.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := leaving.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(leaving, "POST /v1/logout HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nAuthorization: Bearer %s\r\n\r\n", kim)
+	_ = leaving.SetReadDeadline(time.Now().Add(2 * time.Second))
+	answer, err := io.ReadAll(leaving)
+	if errors.Is(err, os.ErrDeadlineExceeded) || !strings.HasPrefix(string(answer), "HTTP/1.1 204 ") {
+		t.Fatalf("signing out: %v %s", err, answer)
+	}
+	eq(t, answered(t, kims, "Kim").Code, 401)
+}

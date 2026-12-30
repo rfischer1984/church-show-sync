@@ -208,7 +208,7 @@ The command checks every file. It replaces missing and damaged files on the serv
 
 The mail password isn't in backups, so on a new server type it again under Email.
 
-The key for Local Connections isn't in backups either. On a new server they're off after a restore, unless the setup file turns them on. If the new server replaces the old one, turn them on under Settings. Computers that signed in with the web address carry on by themselves. On a computer that signed in on your network, remove the server in Church Show and add it again with the new Server Code.
+The key for Local Connections isn't in backups either. On a new server they're off after a restore, unless the setup file turns them on. If the new server replaces the old one, turn them on under Settings. Once the web address leads to the new server, computers that signed in with it carry on by themselves. On a computer that signed in on your network, remove the server in Church Show and add it again with the new Server Code.
 
 ### Try things out on a copy
 

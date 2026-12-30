@@ -273,6 +273,17 @@ func accountsAuthenticate(c *Conn, tokenHash string, seen *deviceSeen) (*Session
 	return &s, nil
 }
 
+// accountsSignedIn is every computer that's signed in, by its device ID.
+func accountsSignedIn(c *Conn) (map[ID]bool, error) {
+	ids, err := queryAll(c, func(r scanner) (id ID, err error) { err = r.Scan(&id); return },
+		"SELECT d.id FROM devices d JOIN users u ON u.id = d.user_id WHERE u.disabled = 0")
+	out := make(map[ID]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
+}
+
 func accountsDevices(c *Conn, userID ID) ([]Device, error) {
 	rows, err := c.Query("SELECT id, app, name, created, last_seen FROM devices WHERE user_id = ?1 ORDER BY last_seen DESC", userID)
 	if err != nil {

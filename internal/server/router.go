@@ -323,6 +323,7 @@ func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) 
 	token, ok := strings.CutPrefix(h, "Bearer ")
 	token = strings.TrimSpace(token)
 	if !visibleASCII(h) || !ok || token == "" || len(token) > 200 {
+		callerRefused(r)
 		return nil, apiErr(http.StatusUnauthorized, "Sign in first.")
 	}
 	th := tokenHash(token)
@@ -331,9 +332,10 @@ func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) 
 		return nil, err
 	}
 	if s == nil {
+		callerRefused(r)
 		return nil, apiErr(http.StatusUnauthorized, "This device was signed out. Sign in again.")
 	}
-	callerSignedIn(r, s.User.ID)
+	callerSignedIn(r, s)
 	return s, nil
 }
 

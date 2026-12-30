@@ -37,7 +37,8 @@ const (
 	// localEndTime is how long the requests that are running get to finish once Local Connections
 	// are turned off.
 	localEndTime = 5 * time.Minute
-	// localRound is how often the server announces itself, and tries again when it can't listen.
+	// localRound is how often the server announces itself, tries again when it can't listen and looks
+	// for computers that were signed out.
 	localRound = 5 * time.Second
 )
 
@@ -95,6 +96,7 @@ func LocalConnections(a *App, stop <-chan struct{}) {
 		guarded("announcing the server", func() {
 			said.say(a.nextAnnouncement())
 		})
+		guarded("ending signed-out Local Connections", a.endSignedOut)
 		round.Reset(localRound)
 		select {
 		case <-stop:
@@ -165,6 +167,7 @@ func (a *App) listenLocally() (*localListener, error) {
 		IdleTimeout:       localIdleTime,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext:       withLocalConn,
+		ConnState:         localConnState,
 		ErrorLog:          log.New(withoutHandshakes{}, "", 0),
 	}}
 	// One request at a time on each connection, as on the other listener.

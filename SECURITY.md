@@ -32,7 +32,7 @@ Never run a copy of the whole data folder beside the original. It has the same k
 
 The server accepts these connections only from private network addresses. Don't forward port 47811 on your router, because Docker can hide where a visitor comes from.
 
-Someone on your network can't use up the server's connections. The number of Local Connections is limited, new ones replace those that haven't signed in, and one account can hold at most half of them for itself. A sign-in has to arrive within 10 seconds. Over the web address it has 30 seconds, and when too many connections are open, the server closes ones that aren't asking for anything.
+Someone on your network can't use up the server's connections. The number of Local Connections is limited, new ones replace those that haven't signed in, and one account, or one address, can keep at most half of them. When you turn an account off or sign a computer out, its Local Connections end within a few seconds. A sign-in has to arrive within 10 seconds. Over the web address it has 30 seconds, and when too many connections are open, the server closes ones that aren't asking for anything.
 
 Anyone can ask the server to prove that its saved Web Address is its own. It answers with its public key and a signature, and signs for no other address.
 

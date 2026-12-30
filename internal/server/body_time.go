@@ -54,12 +54,19 @@ func (b *timedBody) Read(p []byte) (int, error) {
 }
 
 // callerSignedIn notes whose request this is.
-func callerSignedIn(r *http.Request, account ID) {
+func callerSignedIn(r *http.Request, s *Session) {
 	if b, ok := r.Body.(*timedBody); ok && !b.signedIn {
 		b.signedIn = true
 		b.wait(b.stall)
 	}
 	if c, ok := r.Context().Value(localConnKey{}).(*localConn); ok {
-		c.signedIn(account)
+		c.signedIn(s.User.ID, s.DeviceID)
+	}
+}
+
+// callerRefused notes that this request's caller isn't signed in, whoever the connection was before.
+func callerRefused(r *http.Request) {
+	if c, ok := r.Context().Value(localConnKey{}).(*localConn); ok {
+		c.refused()
 	}
 }

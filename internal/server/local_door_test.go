@@ -38,7 +38,7 @@ func (d *doorTest) come(names ...string) {
 
 func (d *doorTest) signIn(names ...string) {
 	for _, name := range names {
-		d.conns[name].signedIn("account of " + ID(name))
+		d.conns[name].signedIn("account of "+ID(name), ID(name))
 	}
 }
 
@@ -75,51 +75,75 @@ func TestTheOldestStrangerOfTheBusiestCallerMakesRoom(t *testing.T) {
 }
 
 func TestSignedInComputersKeepTheirConnections(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 4, strangers: 3, each: 4, account: 4})
+	d := newDoorTest(t, doorLimits{all: 6, strangers: 3, each: 6, account: 4})
 	d.come("5a", "6a", "7a")
 	d.signIn("5a", "6a", "7a")
-	d.come("9a", "9b", "9c")
-	d.inside("5a", "6a", "7a", "9c")
-	d.signIn("9c")
-	d.come("9d")
-	d.inside("5a", "6a", "7a", "9c") // full of computers that signed in
+	d.come("9a", "9b", "9c", "9d")
+	d.inside("5a", "6a", "7a", "9b", "9c", "9d")
+	d.signIn("9b") // there are always places for the next to come
+	d.come("9e")
+	d.inside("5a", "6a", "7a", "9c", "9d", "9e")
 	d.conns["5a"].Close()
 	d.conns["5a"].Close() // twice, as net/http and TLS do
-	d.come("9e", "9f")
-	d.inside("6a", "7a", "9c", "9f")
-}
-
-func TestOneCallerCantFillEveryPlace(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 8, strangers: 8, each: 3, account: 3})
-	d.come("5a", "5b", "5c")
-	d.signIn("5a", "5b")
-	d.come("5d")
-	d.inside("5a", "5b", "5d")
-	d.signIn("5d")
-	d.come("5e", "6a")
-	d.inside("5a", "5b", "5d", "6a")
+	d.signIn("9c")
+	d.come("9f", "9g", "9h")
+	d.inside("6a", "7a", "9c", "9f", "9g", "9h")
 }
 
 // What's more than the share works like a stranger's connection: until somebody needs the place.
 func TestOneAccountCantFillEveryPlace(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 5, strangers: 5, each: 5, account: 2})
-	d.come("5a", "5b", "5c", "5d", "5e")
-	for _, name := range []string{"5a", "5b", "5c", "5d", "5e"} {
-		d.conns[name].signedIn("pat")
+	d := newDoorTest(t, doorLimits{all: 5, strangers: 2, each: 5, account: 2})
+	d.come("5a", "5b")
+	pat := func(names ...string) {
+		for _, name := range names {
+			d.conns[name].signedIn("pat", ID(name))
+		}
 	}
-	d.inside("5a", "5b", "5c", "5d", "5e")
-	d.come("5f")
-	d.conns["5f"].signedIn("sam")
-	d.come("5g")
-	d.inside("5a", "5b", "5e", "5f", "5g")
+	pat("5a", "5b")
+	d.come("5c", "6a")
+	pat("5c")
+	d.inside("5a", "5b", "5c", "6a")
+	d.signIn("6a")
+	d.come("6b", "6c")
+	d.inside("5a", "5b", "6a", "6b", "6c")
 	d.conns["5a"].Close()
-	d.conns["5e"].signedIn("pat") // its next request
-	d.come("5h", "5i")
-	d.inside("5b", "5e", "5f", "5h", "5i")
+	pat("6b") // its next request
+	d.come("7a", "7b")
+	d.inside("5b", "6a", "6b", "7a", "7b")
+}
+
+func TestManyAccountsCantFillAnAddress(t *testing.T) {
+	d := newDoorTest(t, doorLimits{all: 12, strangers: 6, each: 5, account: 3})
+	d.come("5a", "5b", "5c", "5d", "5e")
+	d.signIn("5a", "5b", "5c", "5d", "5e")
+	d.come("5f", "5g")
+	d.inside("5a", "5b", "5c", "5f", "5g")
+}
+
+func TestSignedOutConnectionsEnd(t *testing.T) {
+	d := newDoorTest(t, doorLimits{all: 4, strangers: 1, each: 4, account: 4})
+	d.come("5a")
+	d.signIn("5a")
+	d.come("6a")
+	d.signIn("6a")
+	d.come("7a")
+	d.signIn("7a")
+	d.conns["5a"].idle(true)
+	d.door.signOut(func(device ID) bool { return device == "7a" })
+	d.inside("6a", "7a") // 6a's request gets its answer first
+	if d.conns["6a"].idle(true) != true {
+		t.Fatal("6a's connection should end after its request")
+	}
+	// Until then it's a stranger's.
+	d.come("8a")
+	d.inside("7a", "8a")
+	d.conns["7a"].refused()
+	d.come("9a")
+	d.inside("8a", "9a")
 }
 
 func TestAClosedDoorDropsStrangers(t *testing.T) {
-	d := newDoorTest(t, doorLimits{all: 8, strangers: 8, each: 8, account: 8})
+	d := newDoorTest(t, doorLimits{all: 8, strangers: 4, each: 8, account: 8})
 	d.come("5a", "6a")
 	d.signIn("5a")
 	d.door.close()
