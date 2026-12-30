@@ -4,6 +4,7 @@
 # Needs an administrator, and a computer without the server: it changes the computer it runs on.
 param([Parameter(Mandatory)][string]$Before, [Parameter(Mandatory)][string]$Now)
 $ErrorActionPreference = 'Stop'
+$Before = (Resolve-Path $Before).Path; $Now = (Resolve-Path $Now).Path
 $site = 'http://127.0.0.1:8099'
 $data = Join-Path $env:ProgramData 'Church Show Sync'
 $program = Join-Path $env:ProgramFiles 'Church Show Sync\suite-sync.exe'
@@ -164,6 +165,6 @@ try {
     Write-Host $_
     Write-Host '-- the service'; Get-CimInstance Win32_Service -Filter "Name='ChurchShowSync'" | Format-List State, ExitCode, ServiceSpecificExitCode, StartName, PathName | Out-Host
     Write-Host '-- its log'; Get-Content "$data\logs\server.log" -Tail 25 -ErrorAction SilentlyContinue | Where-Object { $_ -notlike '*Setup Code*' } | Out-Host
-    Write-Host "-- Windows's event log"; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Church Show Sync' } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message | Out-Host
+    Write-Host "-- Windows's event log"; try { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Church Show Sync' } -MaxEvents 5 | Format-List TimeCreated, Message | Out-Host } catch { Write-Host 'nothing' }
     exit 1
 }
