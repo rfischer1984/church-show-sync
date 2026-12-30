@@ -2,17 +2,16 @@ package server
 
 import (
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"suitesync/internal/installation"
 )
 
 const (
-	// ServiceName is the Windows service's name. The installer makes the service with it.
-	ServiceName = "ChurchShowSync"
-	// ServiceTitle is its name for people, also in the event log and as the data folder's name.
-	ServiceTitle = "Church Show Sync"
+	ServiceName  = installation.ServiceName
+	ServiceTitle = installation.Title
 )
 
 // installedDefaults is nil unless this computer's service runs this program.
@@ -20,11 +19,7 @@ func installedDefaults() *installed {
 	if !isServiceProgram() {
 		return nil
 	}
-	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
-	if err != nil {
-		base = os.Getenv("ProgramData")
-	}
-	d := &installed{data: filepath.Join(base, ServiceTitle), addr: "127.0.0.1:8099"}
+	d := &installed{data: installation.DataFolder(), addr: "127.0.0.1:8099"}
 	d.name, _ = os.Hostname()
 	return d
 }

@@ -35,6 +35,13 @@ type localSettings struct {
 	UpdatedBy  string
 }
 
+// serverName is what computers call this server now.
+func (a *App) serverName() string {
+	a.local.mu.Lock()
+	defer a.local.mu.Unlock()
+	return a.local.set.Name
+}
+
 func (c *Config) serverName() string { return cmp.Or(c.ServerName, defaultServerName) }
 
 // localSetupSource says where the setting comes from when none is saved.

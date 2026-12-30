@@ -58,6 +58,8 @@ type Config struct {
 	FromEnv map[string]bool
 	// Unknown is the names in server.env that this version doesn't know.
 	Unknown []string
+	// Installed: an installer put this server on the computer (installed.go).
+	Installed bool
 	// ServerName is what computers call this server until an admin names it. Empty: defaultServerName.
 	ServerName string
 }
@@ -117,7 +119,7 @@ func configFrom(data string, defaults *installed, file map[string]string) (_ *Co
 	}
 	c := &Config{Data: data, Addr: "0.0.0.0:8099", FromEnv: fromEnv}
 	if defaults != nil {
-		c.Addr, c.Local, c.ServerName = defaults.addr, true, defaults.name
+		c.Installed, c.Addr, c.Local, c.ServerName = true, defaults.addr, true, defaults.name
 	}
 	if s, ok := v("SYNC_TRUSTED_PROXIES"); ok {
 		for _, p := range strings.Split(s, ",") {

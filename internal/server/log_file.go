@@ -7,13 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"suitesync/internal/installation"
 )
 
-const (
-	logFolder = "logs"
-	// logBytes is the most that both files hold together.
-	logBytes = 10 << 20
-)
+// logBytes is the most that both files hold together.
+const logBytes = 10 << 20
 
 // LogFile is a log that keeps only its newest lines.
 type LogFile struct {
@@ -26,7 +25,7 @@ type LogFile struct {
 
 // OpenLogFile opens the log in the data folder.
 func OpenLogFile(data string) (*LogFile, error) {
-	return openLogFile(filepath.Join(data, logFolder), logBytes)
+	return openLogFile(filepath.Join(data, installation.LogFolder), logBytes)
 }
 
 func openLogFile(dir string, both int64) (*LogFile, error) {
@@ -38,7 +37,7 @@ func openLogFile(dir string, both int64) (*LogFile, error) {
 }
 
 // Path is the file with the newest lines.
-func (l *LogFile) Path() string { return filepath.Join(l.dir, "server.log") }
+func (l *LogFile) Path() string { return filepath.Join(l.dir, installation.LogFile) }
 
 func (l *LogFile) open() error {
 	f, err := os.OpenFile(l.Path(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
