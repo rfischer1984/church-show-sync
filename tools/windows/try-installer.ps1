@@ -13,7 +13,9 @@ $logs = Join-Path ([IO.Path]::GetTempPath()) 'try-installer'
 New-Item -ItemType Directory -Force $logs | Out-Null
 
 function Say($words) { Write-Host "== $words" }
-function Check($ok, $what) { if (-not $ok) { throw "FAILED: $what" } }
+$failed = [Collections.Generic.List[string]]::new()
+# Goes on after a failure, so one try finds as much as it can.
+function Check($ok, $what) { if (-not $ok) { Write-Host "FAILED: $what"; $failed.Add($what) } }
 function Msi($what, $file) {
     $log = Join-Path $logs "msi-$((Get-ChildItem $logs).Count).log"
     $p = Start-Process msiexec -ArgumentList $what, "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"" -Wait -PassThru
@@ -56,7 +58,8 @@ try {
     Check ($s.State -eq 'Running' -and $s.StartMode -eq 'Auto' -and $s.StartName -eq 'NT SERVICE\ChurchShowSync') "the service is $($s | Out-String)"
     Check ((sc.exe qfailure ChurchShowSync | Out-String) -match '(?s)RESTART.*RESTART.*RESTART') 'the service does not start again after a crash'
     Check ((sc.exe qfailureflag ChurchShowSync | Out-String) -match 'TRUE') 'the service does not start again after an error'
-    Check ((sc.exe qpreshutdown ChurchShowSync | Out-String) -match '20000') 'the service gets too little time when Windows shuts down'
+    $time = sc.exe qpreshutdown ChurchShowSync | Out-String
+    Check ($time -match '20000') "the service gets another time when Windows shuts down: $time"
     Check-Closed
     $rules = Get-NetFirewallRule -DisplayName 'Church Show Sync, *'
     Check ($rules.Count -eq 2 -and -not ($rules | Where-Object { "$($_.Profile)" -notin 'Private', 'Domain' })) "the firewall rules are $($rules | Out-String)"
@@ -160,6 +163,7 @@ try {
     Check ((Get-Service ChurchShowSync).Status -ne 'Running') 'the server uses a folder that belongs to somebody else'
     Check (-not (Test-Path "$data\sync.sqlite")) 'the server wrote into it'
     Msi '/x' $Now
+    if ($failed.Count) { throw "FAILED: $($failed.Count) checks" }
     Write-Host "== All passed, $version"
 } catch {
     Write-Host $_

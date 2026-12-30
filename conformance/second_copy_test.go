@@ -94,7 +94,12 @@ func isEmpty(t *testing.T, dir string) {
 
 func move(t *testing.T, from, to string) {
 	t.Helper()
-	if err := os.Rename(from, to); err != nil {
+	err := os.Rename(from, to)
+	// Windows moves no folder in which a program has a file open, as an indexer does for a moment.
+	for until := time.Now().Add(5 * time.Second); err != nil && time.Now().Before(until); err = os.Rename(from, to) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }

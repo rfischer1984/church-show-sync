@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -69,6 +70,13 @@ func setService(s *mgr.Service) error {
 	// Ending with an error counts too, as when the drive isn't there yet.
 	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return fmt.Errorf("can't set that the service starts again after an error: %w", err)
+	}
+	// SERVICE_PRESHUTDOWN_INFO. Windows waits 10 seconds by default, which is just as long as the
+	// server may take (serviceEndTime).
+	wait := uint32((2 * serviceEndTime).Milliseconds())
+	const preShutdownInfo = 7
+	if err := windows.ChangeServiceConfig2(s.Handle, preShutdownInfo, (*byte)(unsafe.Pointer(&wait))); err != nil {
+		return fmt.Errorf("can't set how long Windows waits for the service: %w", err)
 	}
 	return nil
 }

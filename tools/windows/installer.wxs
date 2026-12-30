@@ -34,7 +34,7 @@
         <ServiceInstall Name="ChurchShowSync" DisplayName="Church Show Sync" Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"
                         Description="Keeps the services, songs and media of a church's Church Show computers the same."
                         Account="NT SERVICE\ChurchShowSync" Arguments="serve">
-          <ServiceConfig ServiceSid="unrestricted" PreShutdownDelay="20000" OnInstall="yes" OnReinstall="yes" />
+          <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
         </ServiceInstall>
         <!-- after-install starts it. A server that can't start must not undo the installation. -->
         <ServiceControl Name="ChurchShowSync" Stop="both" Remove="uninstall" Wait="yes" />
