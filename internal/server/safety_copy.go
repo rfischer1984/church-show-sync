@@ -152,7 +152,7 @@ func makeSafetyCopy(dbPath, from string, size int64) (path string, err error) {
 		return "", err
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp) // gone already when it got its real name
+	defer removeFile(tmp) // gone already when it got its real name
 	defer stillCopying(tmp)()
 	if err := f.Close(); err != nil {
 		return "", err
@@ -182,7 +182,7 @@ func makeSafetyCopy(dbPath, from string, size int64) (path string, err error) {
 		named = all[0].named.Add(time.Millisecond)
 	}
 	path = filepath.Join(dir, fmt.Sprintf("safety-%s-%s-to-%s.sqlite", named.Format(safetyTime), from, VersionString))
-	if err := os.Rename(tmp, path); err != nil {
+	if err := renameFile(tmp, path); err != nil {
 		return "", err
 	}
 	return path, syncDir(dir)
@@ -230,7 +230,7 @@ func removeUnfinishedSafetyCopies(dir string, untouched time.Duration) {
 	left, _ := filepath.Glob(filepath.Join(dir, "safety-*.partial*"))
 	for _, p := range left {
 		if info, err := os.Stat(p); err == nil && time.Since(info.ModTime()).Abs() >= untouched {
-			_ = os.Remove(p)
+			_ = removeFile(p)
 		}
 	}
 }
@@ -242,7 +242,7 @@ func PruneSafetyCopies(a *App) {
 	removeUnfinishedSafetyCopies(safetyFolder(a.Config.DBPath()), 0)
 	all := safetyCopies(a.Config.DBPath())
 	for _, s := range all[min(safetyKeep, len(all)):] {
-		if err := os.Remove(s.Path); err != nil {
+		if err := removeFile(s.Path); err != nil {
 			slog.Error("removing an older Safety Copy failed: " + err.Error())
 		}
 	}

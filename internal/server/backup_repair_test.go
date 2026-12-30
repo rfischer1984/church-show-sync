@@ -437,16 +437,9 @@ func TestWeeklyCheckThatFailsWaitsADay(t *testing.T) {
 	ctx := context.Background()
 	kept := storeFile(t, a, "a picture")
 	nightlyOnce(a)
-	blobs := filepath.Join(a.Config.BackupDir, "blobs")
-	if err := os.Rename(blobs, blobs+"-away"); err != nil {
-		t.Fatal(err)
-	}
-	write(t, blobs, "not a folder")
+	open := shutFolder(t, filepath.Join(a.Config.BackupDir, "blobs"))
 	weeklyOnce(ctx, a)
-	remove(t, blobs)
-	if err := os.Rename(blobs+"-away", blobs); err != nil {
-		t.Fatal(err)
-	}
+	open()
 	weeklyOnce(ctx, a)
 	if a.BackupStatus(mainBackups).LastCheck != nil {
 		t.Fatal("it was tried again at the next hourly check")

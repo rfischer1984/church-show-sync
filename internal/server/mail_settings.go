@@ -117,13 +117,13 @@ func mailPasswordPut(cfg *Config, p savedMailPassword) error {
 func savePrivate(cfg *Config, name string, b []byte) error {
 	dest := filepath.Join(cfg.Data, name)
 	tmp := dest + ".partial"
-	_ = os.Remove(tmp)
+	_ = removeFile(tmp)
 	if err := writePrivate(tmp, b); err != nil {
-		_ = os.Remove(tmp)
+		_ = removeFile(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, dest); err != nil {
-		_ = os.Remove(tmp)
+	if err := renameFile(tmp, dest); err != nil {
+		_ = removeFile(tmp)
 		return err
 	}
 	return syncDir(cfg.Data)
@@ -146,8 +146,8 @@ func writePrivate(path string, b []byte) error {
 
 func mailPasswordClear(cfg *Config) error {
 	file := filepath.Join(cfg.Data, mailPasswordFile)
-	_ = os.Remove(file + ".partial") // left by a save that was cut off
-	err := os.Remove(file)
+	_ = removeFile(file + ".partial") // left by a save that was cut off
+	err := removeFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

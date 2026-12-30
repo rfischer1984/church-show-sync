@@ -136,7 +136,7 @@ func uploadPiece(a *App, w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if have {
-		_ = os.Remove(path)
+		_ = removeFile(path)
 		writeJSON(w, 200, Progress{Received: at.Total, Done: true})
 		return nil
 	}
@@ -153,7 +153,7 @@ func uploadPiece(a *App, w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		for len(others) >= UnfinishedUploadsPerUser {
-			_ = os.Remove(others[0])
+			_ = removeFile(others[0])
 			others = others[1:]
 		}
 	}
@@ -169,7 +169,7 @@ func uploadPiece(a *App, w http.ResponseWriter, r *http.Request) error {
 	}
 	if got.over {
 		f.Close()
-		_ = os.Remove(path)
+		_ = removeFile(path)
 		return apiErr(http.StatusBadRequest, "More arrived than the file's size. Upload it again.")
 	}
 	received := held + got.n

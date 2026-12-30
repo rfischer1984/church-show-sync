@@ -242,7 +242,7 @@ func writeMarker(folder *os.Root, server string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := folder.Rename(part, secondCopyMarker); err != nil {
+	if err := patiently(func() error { return folder.Rename(part, secondCopyMarker) }); err != nil {
 		return err
 	}
 	return syncIn(folder, ".")

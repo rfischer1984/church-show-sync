@@ -265,7 +265,7 @@ func (c *copyFolder) rescue(f storedFile) (searchResult, error) {
 		return searchCantSave, err
 	}
 	part := to + ".rescue.partial" // a main backup may be writing the plain one
-	defer func() { _ = os.Remove(part) }()
+	defer func() { _ = removeFile(part) }()
 	sum, err := writeSum(untilDone{c.ctx, in, c.run}, part, true)
 	if errors.Is(err, errUnreadable) || err == nil && sum != f.hash {
 		return searchLacks, nil
@@ -281,7 +281,7 @@ func (c *copyFolder) rescue(f storedFile) (searchResult, error) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	defer c.a.mainFolder.Unlock()
-	if err := os.Rename(part, to); err != nil {
+	if err := renameFile(part, to); err != nil {
 		return searchCantSave, err
 	}
 	if err := syncDir(filepath.Dir(to)); err != nil {

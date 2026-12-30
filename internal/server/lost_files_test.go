@@ -5,7 +5,6 @@ package server
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -107,20 +106,11 @@ func TestLostFileWhenTheSecondCopyHasNoneIsLost(t *testing.T) {
 
 // The drive is there, but this folder on it can't be opened.
 func TestFileMayBeInASecondCopyThatFails(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder this user can't open")
-	}
 	a, folder, hash := lostOnServer(t)
-	shut := filepath.Dir(inCopy(folder, hash))
-	if err := os.Chmod(shut, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(shut, 0o755) })
+	open := shutFolder(t, filepath.Dir(inCopy(folder, hash)))
 	backUpAndCheck(t, a)
 	oneLost(t, a, true)
-	if err := os.Chmod(shut, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	open()
 	hourlyCheck(a)
 	if s := a.BackupStatus(mainBackups); len(s.Lost) != 0 {
 		t.Fatalf("the Second Copy had it: %+v", s.Lost)

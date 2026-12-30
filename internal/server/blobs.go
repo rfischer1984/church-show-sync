@@ -52,7 +52,7 @@ type tempFile struct {
 
 func (t *tempFile) remove() {
 	if !t.kept {
-		_ = os.Remove(t.path)
+		_ = removeFile(t.path)
 	}
 }
 
@@ -120,7 +120,7 @@ func (b *Blobs) ClearStalePartials(age time.Duration) {
 	for _, e := range entries {
 		info, err := e.Info()
 		if err == nil && time.Since(info.ModTime()) > age {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+			_ = removeFile(filepath.Join(dir, e.Name()))
 		}
 	}
 }
@@ -130,7 +130,7 @@ func (b *Blobs) ClearStalePartials(age time.Duration) {
 func (b *Blobs) finishPartial(partial string, hash BlobHash) (Upload, error) {
 	guard := b.tempFile()
 	defer guard.remove()
-	if err := os.Rename(partial, guard.path); err != nil {
+	if err := renameFile(partial, guard.path); err != nil {
 		return Upload{}, err
 	}
 	f, err := os.Open(guard.path)
@@ -219,7 +219,7 @@ func (b *Blobs) place(guard *tempFile, hash BlobHash) error {
 	if err := os.MkdirAll(shard, 0o777); err != nil {
 		return err
 	}
-	if err := os.Rename(guard.path, dest); err != nil {
+	if err := renameFile(guard.path, dest); err != nil {
 		return err
 	}
 	guard.kept = true
@@ -433,15 +433,15 @@ func copyIntoPlace(src, to string, want BlobHash) error {
 	part := strings.TrimSuffix(to, filepath.Ext(to)) + ".partial"
 	sum, err := copyFileSum(src, part, true)
 	if errors.Is(err, errUnreadable) || err == nil && sum != want {
-		_ = os.Remove(part)
+		_ = removeFile(part)
 		return errDamagedSource
 	}
 	if err != nil {
-		_ = os.Remove(part)
+		_ = removeFile(part)
 		return fmt.Errorf("couldn't copy an uploaded file: %w", err)
 	}
-	if err := os.Rename(part, to); err != nil {
-		_ = os.Remove(part)
+	if err := renameFile(part, to); err != nil {
+		_ = removeFile(part)
 		return err
 	}
 	return syncDir(filepath.Dir(to))

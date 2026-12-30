@@ -417,7 +417,8 @@ func dbCheckIntegrity(path string) error {
 }
 
 func syncFile(path string) error {
-	f, err := os.Open(path)
+	// Windows syncs only a file that's open for writing.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
@@ -512,7 +513,7 @@ func dbRetire(live, prefix string) error {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		from := live + suffix
 		if _, err := os.Stat(from); err == nil {
-			if err := os.Rename(from, prefix+".sqlite"+suffix); err != nil {
+			if err := renameFile(from, prefix+".sqlite"+suffix); err != nil {
 				return err
 			}
 		}

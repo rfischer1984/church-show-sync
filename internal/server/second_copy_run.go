@@ -377,7 +377,7 @@ func (c *copyFolder) finish(part string, s storedBackup) error {
 	}
 	// The backup's own time, for a person looking at the folder. Some drives can't keep it.
 	_ = c.root.Chtimes(part, s.info.ModTime(), s.info.ModTime())
-	if err := c.root.Rename(part, filepath.Base(s.path)); err != nil {
+	if err := patiently(func() error { return c.root.Rename(part, filepath.Base(s.path)) }); err != nil {
 		return err
 	}
 	return syncIn(c.root, ".")
@@ -414,7 +414,7 @@ func (c *copyFolder) storedFile(f storedFile) error {
 		case errors.As(err, &source), errors.Is(err, errUnreadable), err == nil && sum != f.hash:
 			continue
 		case err == nil:
-			err = c.root.Rename(part, to)
+			err = patiently(func() error { return c.root.Rename(part, to) })
 		}
 		if err != nil {
 			_ = c.root.Remove(part)
@@ -524,7 +524,7 @@ func (c *copyFolder) prune(k *backupKind, keep int) error {
 		if err := c.mayWrite(); err != nil {
 			return err
 		}
-		if err := c.root.Remove(name); err != nil {
+		if err := patiently(func() error { return c.root.Remove(name) }); err != nil {
 			return err
 		}
 	}

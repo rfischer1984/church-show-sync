@@ -125,7 +125,7 @@ func MakeBundle(key string, app Name, version Version, notes string, files []Bun
 	tmp := strings.TrimSuffix(out, filepath.Ext(out)) + ".part"
 	err = writeBundle(tmp, out, m, files)
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = removeFile(tmp)
 		return nil, err
 	}
 	return m, nil
@@ -164,7 +164,7 @@ func writeBundle(tmp, out string, m *Manifest, files []BundleFile) error {
 		return err
 	}
 	f.Close()
-	return os.Rename(tmp, out)
+	return renameFile(tmp, out)
 }
 
 func appendFile(t *tar.Writer, path, name string) error {

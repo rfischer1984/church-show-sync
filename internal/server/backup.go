@@ -101,10 +101,10 @@ func makeBackup(a *App, k *backupKind, dir string, doubtful hashSet) (path strin
 	removeUnfinished(dir)
 	dest := filepath.Join(dir, k.newName(dir))
 	tmp := strings.TrimSuffix(dest, ".sqlite") + ".partial"
-	_ = os.Remove(tmp)
+	_ = removeFile(tmp)
 	defer func() {
 		if err != nil {
-			_ = os.Remove(tmp)
+			_ = removeFile(tmp)
 		}
 	}()
 	if err := dbCopyLive(a.Config.DBPath(), tmp); err != nil {
@@ -132,11 +132,11 @@ func makeBackup(a *App, k *backupKind, dir string, doubtful hashSet) (path strin
 		return "", 0, review, err
 	}
 	nameFiles(tmp, review)
-	if err := os.Rename(tmp, dest); err != nil {
+	if err := renameFile(tmp, dest); err != nil {
 		return "", 0, review, err
 	}
 	if err := syncDir(dir); err != nil {
-		_ = os.Remove(dest)
+		_ = removeFile(dest)
 		return "", 0, review, err
 	}
 	return dest, info.ModTime().Unix(), review, nil
@@ -176,7 +176,7 @@ func removeUnfinished(dir string) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		if isLeftover(e) {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+			_ = removeFile(filepath.Join(dir, e.Name()))
 		}
 	}
 }
@@ -228,7 +228,7 @@ func prune(dir string, k *backupKind, keep int) error {
 	all := backupsIn(dir, k)
 	slices.Reverse(all)
 	for _, b := range surplus(k, all, keep, func(b storedBackup) int64 { return b.modified().Unix() }) {
-		if err := os.Remove(b.path); err != nil {
+		if err := removeFile(b.path); err != nil {
 			return err
 		}
 	}
@@ -327,17 +327,17 @@ func StageRestore(config *Config, backup string) (missing []string, err error) {
 		return nil, err
 	}
 	tmp := filepath.Join(config.Data, "restore.partial")
-	_ = os.Remove(tmp)
+	_ = removeFile(tmp)
 	if err := copyFile(backup, tmp, false); err != nil {
 		return nil, err
 	}
 	if err := dbPrepareRestore(tmp); err != nil {
-		_ = os.Remove(tmp)
+		_ = removeFile(tmp)
 		return nil, err
 	}
 	files, err := dbStoredFiles(tmp)
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = removeFile(tmp)
 		return nil, err
 	}
 	from, live := &Blobs{root: filepath.Join(filepath.Dir(backup), "blobs")}, &Blobs{root: filepath.Join(config.Data, "blobs")}
@@ -354,7 +354,7 @@ func StageRestore(config *Config, backup string) (missing []string, err error) {
 	for _, f := range review.lost {
 		missing = append(missing, fileWords(f)+", "+string(f.Hash)+": "+failed[f.Hash].Error())
 	}
-	if err := os.Rename(tmp, filepath.Join(config.Data, "restore.sqlite")); err != nil {
+	if err := renameFile(tmp, filepath.Join(config.Data, "restore.sqlite")); err != nil {
 		return nil, err
 	}
 	return missing, syncDir(config.Data)
@@ -387,7 +387,7 @@ func applyPendingRestore(config *Config) error {
 	if err := dbRetire(config.DBPath(), filepath.Join(config.Data, fmt.Sprintf("before-restore-%d", now()))); err != nil {
 		return err
 	}
-	if err := os.Rename(staged, config.DBPath()); err != nil {
+	if err := renameFile(staged, config.DBPath()); err != nil {
 		return err
 	}
 	if err := syncDir(config.Data); err != nil {
