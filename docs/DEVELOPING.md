@@ -5,6 +5,9 @@
 | Folder | What's in it |
 | --- | --- |
 | `cmd/suite-sync` | The program: its commands, and starting and stopping the server |
+| `cmd/church-show-sync` | On Windows, what "Church Show Sync" in the Start menu runs |
+| `internal/opener` | How that program opens the admin page |
+| `internal/installation` | Where an installed server's things are |
 | `internal/server` | The server. All SQL is in the files whose names start with `db_` |
 | `web/admin` | The admin page's TypeScript, CSS and HTML |
 | `internal/server/static/admin.html` | The built admin page. `npm run build:admin` writes it, so don't edit it by hand |
@@ -56,11 +59,25 @@ On Windows, a program that this computer's service runs has other defaults (`ins
 
 It doesn't start when ordinary users can open the data folder (`folder_rights_windows.go`).
 
+## The Start menu's program
+
+`Church Show Sync.exe` opens the admin page in the browser. While the server has no accounts it opens the setup page with the Setup Code after `#setup=`, and the page takes that out of the address right away. If the server isn't running, it can start it.
+
+It's a separate program so that no black window opens. Build it like this:
+
+```sh
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o "Church Show Sync.exe" ./cmd/church-show-sync
+```
+
+An installed server writes the Setup Code to `setup-code.txt` in the data folder. Only administrators can read it, so the program starts itself again as one and gets the code back through a named pipe. It opens a page only when the service's own process answers, because anyone who uses the computer can run another program on that port while the server is stopped.
+
+After you change the logo or `church-show-sync.manifest`, run `go run ./tools/windows-resources` and commit the `.syso` file.
+
 ## Tests
 
 `go test ./...` runs everything. The tests in `conformance` build the program, start it on a free port with a temporary data folder, and remove it afterwards. Set `SERVER_BIN` to test a program you already built.
 
-GitHub runs them on Linux and Windows. A few skip on Windows and say why. `TestWindowsService` makes a real service, so it needs an administrator, and it skips on a computer that has the server installed. In the server, use `renameFile` and `removeFile` (`files.go`) and not `os.Rename` and `os.Remove`, because a virus scanner can have a new file open for a moment.
+GitHub runs them on Linux and Windows. A few skip on Windows and say why. `TestWindowsService` and `TestStartMenu` make a real service, so they need an administrator, and they skip on a computer that has the server installed. In the server, use `renameFile` and `removeFile` (`files.go`) and not `os.Rename` and `os.Remove`, because a virus scanner can have a new file open for a moment.
 
 `tools/try-image.sh` tries a Docker image as a church would use it: a new server, a restart, an update from the version before and going back. GitHub runs it on every pull request.
 
