@@ -4,7 +4,6 @@ package conformance
 // uploaded file is made far larger than any disk: all of it is a hole that takes no room.
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ func TestDiskTooFullForTheNextBackup(t *testing.T) {
 	const huge = 8 << 40
 	resize := func(size int64) error {
 		s.exec("UPDATE blobs SET size = ?1 WHERE hash = ?2", size, hash)
-		return os.Truncate(filepath.Join(s.dir, "data", "blobs", hash[:2], hash), size)
+		return makeHuge(filepath.Join(s.dir, "data", "blobs", hash[:2], hash), size)
 	}
 	if err := resize(huge); err != nil {
 		t.Skipf("this disk can't hold a file with a hole: %v", err)

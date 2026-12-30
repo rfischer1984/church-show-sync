@@ -5,7 +5,6 @@ package conformance
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -40,27 +39,6 @@ func (s *setSetup) backupsWhen(what string, done func(v any) bool) any {
 	}
 }
 
-// blockFolder makes a folder nobody can write to, and gives what undoes it.
-func blockFolder(t *testing.T, dir string) (unblock func()) {
-	t.Helper()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder this user can't write to")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	unblock = func() {
-		if err := os.Chmod(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(unblock)
-	return unblock
-}
-
 func (s *setSetup) backupFile(hash string) string {
 	return filepath.Join(s.dir, "backups", "blobs", hash[:2], hash)
 }
@@ -83,7 +61,7 @@ func TestFailedBackupIsNotListedAndClearsAfterASuccess(t *testing.T) {
 		eq(t, get(v, "status", "main", "last_good"), get(before, "status", "main", "last_good"))
 		eq(t, get(v, "status", "main", "failure", "tries"), try)
 		reason := get(v, "status", "main", "failure", "reason").(string)
-		if !strings.Contains(reason, hash) || !strings.Contains(reason, "permission denied") {
+		if !strings.Contains(reason, hash) || !strings.Contains(reason, noAccess) {
 			t.Fatalf("the reason doesn't say what went wrong: %q", reason)
 		}
 		eq(t, get(r.V, "error"), "The backup failed: "+reason)

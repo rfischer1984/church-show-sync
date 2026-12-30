@@ -206,7 +206,7 @@ func TestSecondCopyFailureSaysWhy(t *testing.T) {
 	_, hash := s.upload(s.pat, []byte("a picture"))
 	unblock := blockFolder(t, filepath.Join(dir, "blobs", hash[:2]))
 	s.backUpNow()
-	v := s.copyFailing("permission denied")
+	v := s.copyFailing(noAccess)
 	eq(t, get(v, "status", "main", "failure"), nil)
 	eq(t, backupNames(t, dir), before, "a copy that isn't complete isn't listed")
 	unblock()
@@ -336,7 +336,7 @@ func TestSecondCopyFolderIsChecked(t *testing.T) {
 	blockFolder(t, dir)
 	r := s.json("PUT", secondCopyURL, s.adminPage, M{"folder": dir})
 	expect(t, r, 400, "a folder that can't be written to")
-	if msg := get(r.V, "error").(string); !strings.Contains(msg, "permission denied") {
+	if msg := get(r.V, "error").(string); !strings.Contains(msg, noAccess) {
 		t.Fatalf("the reason isn't there: %q", msg)
 	}
 }

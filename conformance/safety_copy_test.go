@@ -155,7 +155,7 @@ func TestNoSafetyCopyNoStart(t *testing.T) {
 	before := s.databaseFiles()
 	for _, args := range [][]string{{"serve"}, {"user", "list"}, {"backup"}} {
 		out := s.fails(args...)
-		for _, words := range []string{"couldn't make a Safety Copy", "permission denied", s.safetyFolder(), "start it again"} {
+		for _, words := range []string{"couldn't make a Safety Copy", noAccess, s.safetyFolder(), "start it again"} {
 			if !strings.Contains(out, words) {
 				t.Fatalf("%v doesn't say %q: %s", args, words, out)
 			}

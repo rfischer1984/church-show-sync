@@ -743,3 +743,21 @@ func TestABigFileGoesUpInPiecesAndCarriesOnAfterADroppedConnection(t *testing.T)
 	// The size limit holds for the whole file, not just a piece.
 	eq(t, s.call("PUT", fmt.Sprintf("/v1/uploads/%s?offset=0&total=%d", wrong, 1024*1024+1), tok, []byte("x")).Code, 413)
 }
+
+// Windows only takes paths of more than 260 characters from programs that ask for it.
+func TestDataFolderWithALongPath(t *testing.T) {
+	dir := t.TempDir()
+	for len(dir) < 400 {
+		dir = filepath.Join(dir, strings.Repeat("long", 12))
+	}
+	s := startIn(t, dir)
+	s.user("pat@x.org")
+	pat := s.login("pat@x.org", "present", "PC")
+	code, hash := s.upload(pat, []byte("a picture"))
+	eq(t, code, 201)
+	s.cli("", "backup")
+	s.restart()
+	if r := s.call("GET", "/v1/blobs/"+hash, pat, nil); string(r.Bytes) != "a picture" {
+		t.Fatalf("%d %s", r.Code, r.Bytes)
+	}
+}

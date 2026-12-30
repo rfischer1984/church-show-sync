@@ -12,7 +12,7 @@
 
 Data is stored in one SQLite database, `sync.sqlite`. Uploaded files go in `blobs/`, named by their SHA-256 hash.
 
-The server has two direct dependencies: a SQLite driver written in Go, and Go's own `x/crypto` for password hashing. Ask in an issue before you add another.
+The server has three direct dependencies: a SQLite driver written in Go, and Go's own `x/crypto` for password hashing and `x/sys` for what only Windows needs. Ask in an issue before you add another.
 
 ## The Rust server
 
@@ -47,6 +47,8 @@ For tests, `SYNC_LOCAL_ANNOUNCE_TO` sends the announcement to one address instea
 ## Tests
 
 `go test ./...` runs everything. The tests in `conformance` build the program, start it on a free port with a temporary data folder, and remove it afterwards. Set `SERVER_BIN` to test a program you already built.
+
+GitHub runs them on Linux and Windows. A few skip on Windows and say why. In the server, use `renameFile` and `removeFile` (`files.go`) and not `os.Rename` and `os.Remove`, because a virus scanner can have a new file open for a moment.
 
 `tools/try-image.sh` tries a Docker image as a church would use it: a new server, a restart, an update from the version before and going back. GitHub runs it on every pull request.
 

@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			panic(err)
 		}
-		serverBin = filepath.Join(tmp, "suite-sync")
+		serverBin = filepath.Join(tmp, "suite-sync"+programEnding)
 		build := exec.Command("go", "build", "-o", serverBin, "../cmd/suite-sync")
 		build.Stdout, build.Stderr = os.Stderr, os.Stderr
 		if err := build.Run(); err != nil {
@@ -182,12 +182,15 @@ func (s *T) stop() {
 	if s.cmd == nil || s.cmd.Process == nil {
 		return
 	}
-	_ = s.cmd.Process.Signal(os.Interrupt)
+	if err := interrupt(s.cmd); err != nil {
+		s.t.Logf("couldn't ask the server to stop: %v", err)
+	}
 	done := make(chan struct{})
 	go func() { _ = s.cmd.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
+		s.t.Error("the server didn't stop in 10 seconds")
 		_ = s.cmd.Process.Kill()
 		<-done
 	}

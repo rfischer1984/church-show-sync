@@ -5,7 +5,6 @@ package conformance
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -212,15 +211,12 @@ func TestDamagedBackupFileThatCantBeReplacedIsAFailure(t *testing.T) {
 
 // The check here never ends by itself: it rereads a file of 1 TB, which takes no room on disk.
 func TestSyncingAndBackupsGoOnDuringTheCheck(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a file system that keeps empty parts of a file out of the disk")
-	}
 	s := setNew(t)
 	s.backedUp("a picture")
 	huge := s.backupFile("00" + hexSha([]byte("huge"))[2:])
 	s.updated(func() {
 		s.write(huge, "")
-		if err := os.Truncate(huge, 1<<40); err != nil {
+		if err := makeHuge(huge, 1<<40); err != nil {
 			t.Skip("this disk can't hold a file with empty parts: ", err)
 		}
 	})
@@ -318,7 +314,7 @@ func TestRestoreGoesOnPastAFileItCantWrite(t *testing.T) {
 	}
 	unblock := blockFolder(t, filepath.Dir(s.liveFile(files[0])))
 	out := s.cli("", "restore", filepath.Join(s.dir, "backups", name))
-	if !strings.Contains(out, "1 uploaded file couldn't be restored") || !strings.Contains(out, files[0]) || !strings.Contains(out, "permission denied") {
+	if !strings.Contains(out, "1 uploaded file couldn't be restored") || !strings.Contains(out, files[0]) || !strings.Contains(out, noAccess) {
 		t.Fatalf("the command said: %s", out)
 	}
 	s.holds(s.liveFile(files[1]), "a video")

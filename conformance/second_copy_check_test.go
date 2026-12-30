@@ -5,7 +5,6 @@ package conformance
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -148,21 +147,19 @@ func TestWeeklyCheckRepairsTheSecondCopy(t *testing.T) {
 
 // The drive's check here never ends by itself (TestSyncingAndBackupsGoOnDuringTheCheck).
 func TestSlowDriveHoldsNothingUp(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a file system that keeps empty parts of a file out of the disk")
-	}
 	s := setNew(t)
 	dir, files := s.onDrive("a picture")
 	huge := driveFile(dir, "00"+hexSha([]byte("huge"))[2:])
 	s.updated(func() {
 		s.write(huge, "")
-		if err := os.Truncate(huge, 1<<40); err != nil {
+		if err := makeHuge(huge, 1<<40); err != nil {
 			t.Skip("this disk can't hold a file with empty parts: ", err)
 		}
 	})
 	s.backupsWhen("the main check beside the drive's", func(v any) bool {
 		return checked(v) && get(v, "second_copy", "checking") == true
 	})
+	time.Sleep(time.Second) // until it's reading the huge file: before that, it would still rescue the lost one
 	s.remove(s.liveFile(files[0]))
 	s.remove(s.backupFile(files[0]))
 	began := time.Now()

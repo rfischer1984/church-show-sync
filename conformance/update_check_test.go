@@ -95,6 +95,12 @@ func (s *setSetup) checked(after int64) any {
 	}
 }
 
+// checkedToday is checked for the check after aDayPasses.
+func (s *setSetup) checkedToday() any {
+	s.t.Helper()
+	return s.checked(time.Now().Unix() - 43200)
+}
+
 func TestNewerServerVersionIsAnnounced(t *testing.T) {
 	g := newFakeGitHub(t, release("v999.1.0a", "source.zip", "compose.yaml"))
 	s := checking(t, g)
@@ -145,7 +151,7 @@ func (g *fakeGitHub) asks(n int) {
 func TestOnlyReadyNewerServerVersionsAreAnnounced(t *testing.T) {
 	g := newFakeGitHub(t, release("v999.1.0a", "compose.yaml"))
 	s := checking(t, g)
-	last := num(get(s.checked(0), "last_worked"))
+	s.checked(0)
 	running := get(s.serverVersion(), "running").(string)
 	for _, c := range []struct {
 		what   string
@@ -158,7 +164,7 @@ func TestOnlyReadyNewerServerVersionsAreAnnounced(t *testing.T) {
 	} {
 		g.answers(c.answer)
 		s.aDayPasses()
-		eq(t, get(s.checked(last-86400), "newer"), nil, c.what)
+		eq(t, get(s.checkedToday(), "newer"), nil, c.what)
 	}
 }
 
@@ -168,7 +174,7 @@ func TestNewestReadyServerVersionIsChosen(t *testing.T) {
 	with := func(m M, key string, v any) M { m[key] = v; return m }
 	g := newFakeGitHub(t, releases())
 	s := checking(t, g)
-	last := num(get(s.checked(0), "last_worked"))
+	s.checked(0)
 	eq(t, get(s.serverVersion(), "newer"), nil, "no releases yet")
 	for _, c := range []struct {
 		what string
@@ -184,7 +190,7 @@ func TestNewestReadyServerVersionIsChosen(t *testing.T) {
 	} {
 		g.answers(releases(c.list...))
 		s.aDayPasses()
-		eq(t, get(s.checked(last-86400), "newer", "version"), c.want, c.what)
+		eq(t, get(s.checkedToday(), "newer", "version"), c.want, c.what)
 	}
 }
 
@@ -213,7 +219,7 @@ func TestUpdateCheckOffAsksNothing(t *testing.T) {
 
 	// On again within a day of the last check, it waits.
 	s.save(M{"clear": []string{"update_check"}})
-	s.checked(last - 86400)
+	s.checkedToday()
 	eq(t, len(g.requests()), 2)
 	s.save(M{"update_check": 0})
 	s.save(M{"update_check": 1})
@@ -302,7 +308,7 @@ func TestBadUpdateAnswersChangeNothing(t *testing.T) {
 		http.Redirect(w, r, "/moved", http.StatusMovedPermanently)
 	})
 	s.aDayPasses()
-	eq(t, get(s.checked(last-86400), "newer", "version"), "999.3.0a")
+	eq(t, get(s.checkedToday(), "newer", "version"), "999.3.0a")
 }
 
 // A backup from before this check was made doesn't know it was turned off. One that knows it has

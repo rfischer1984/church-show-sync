@@ -5,7 +5,6 @@ package conformance
 
 import (
 	"net"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -189,7 +188,7 @@ func TestLowDiskSpaceIsEmailed(t *testing.T) {
 	blockFolder(t, filepath.Dir(s.backupFile(hash))) // so the huge file is never copied
 	s.stop()
 	const huge = 8 << 40
-	if err := os.Truncate(s.liveFile(hash), huge); err != nil {
+	if err := makeHuge(s.liveFile(hash), huge); err != nil {
 		t.Skipf("this disk can't hold a file with a hole: %v", err)
 	}
 	s.exec("UPDATE blobs SET size = ?1 WHERE hash = ?2", int64(huge), hash)

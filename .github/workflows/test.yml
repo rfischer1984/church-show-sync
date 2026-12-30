@@ -1,7 +1,7 @@
 name: Tests
 on:
   push:
-    branches: [main]
+    branches: [main, "try/**"]
   pull_request:
   workflow_call:
 permissions:
@@ -19,10 +19,33 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
       - run: go vet ./...
       - run: go test ./...
-      - name: Check that it builds for Windows
-        run: go build ./cmd/suite-sync
-        env:
-          GOOS: windows
+  # The tests that start the server take the longest there, so two computers share them.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    name: windows (${{ matrix.part }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - if: matrix.part == 0
+        run: go vet ./...
+      - if: matrix.part == 0
+        run: go test $(go list ./... | grep -v /conformance)
+      - if: matrix.part != 0
+        name: Run half of the tests that start the server
+        run: |
+          tests=$(go test ./conformance -list . | tr -d '\r' | grep '^Test' | awk -v part=${{ matrix.part }} 'NR % 2 == part - 1')
+          test -n "$tests"
+          go test ./conformance -timeout 15m -run "^($(echo $tests | tr ' ' '|'))\$"
   admin-page:
     runs-on: ubuntu-latest
     timeout-minutes: 10
