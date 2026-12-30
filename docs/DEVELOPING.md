@@ -44,11 +44,23 @@ Church Show works out the key's hash and the Server Code by itself, so neither c
 
 For tests, `SYNC_LOCAL_ANNOUNCE_TO` sends the announcement to one address instead of the whole network.
 
+## Settings
+
+A setting comes from the environment, or else from `server.env` in the data folder (`env_file.go`), or else it's the default. A value an admin saved on the admin page wins over all of them.
+
+On Windows, a program that this computer's service runs has other defaults (`installed.go`): the data is in `C:\ProgramData\Church Show Sync`, the ordinary listener is on `127.0.0.1:8099`, Local Connections are on, and the server has the computer's name. Commands in a terminal have them too, so they find the same data.
+
+## The Windows service
+
+`suite-sync serve` runs as a service when Windows starts it as one (`service_windows.go`), and in a terminal otherwise. The service is named `ChurchShowSync`, and an installer has to make it. It logs to `logs\server.log` in the data folder, and `logs\crash.log` has what Go says about a crash. What stops it from starting is in the event log too, under Church Show Sync.
+
+It doesn't start when ordinary users can open the data folder (`folder_rights_windows.go`).
+
 ## Tests
 
 `go test ./...` runs everything. The tests in `conformance` build the program, start it on a free port with a temporary data folder, and remove it afterwards. Set `SERVER_BIN` to test a program you already built.
 
-GitHub runs them on Linux and Windows. A few skip on Windows and say why. In the server, use `renameFile` and `removeFile` (`files.go`) and not `os.Rename` and `os.Remove`, because a virus scanner can have a new file open for a moment.
+GitHub runs them on Linux and Windows. A few skip on Windows and say why. `TestWindowsService` makes a real service, so it needs an administrator, and it skips on a computer that has the server installed. In the server, use `renameFile` and `removeFile` (`files.go`) and not `os.Rename` and `os.Remove`, because a virus scanner can have a new file open for a moment.
 
 `tools/try-image.sh` tries a Docker image as a church would use it: a new server, a restart, an update from the version before and going back. GitHub runs it on every pull request.
 

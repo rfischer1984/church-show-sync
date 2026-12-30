@@ -44,6 +44,9 @@ On your own computer:
 var flags = []string{"--admin", "--password-stdin"}
 
 func main() {
+	if ranAsService() {
+		return
+	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -96,7 +99,7 @@ func run(args []string) error {
 	}
 	switch {
 	case is("serve"):
-		return serve(config)
+		return serve(config, untilSignal)
 	case is("health"):
 		return health(config)
 	case is("user", "add", "*", "*"):
@@ -356,11 +359,19 @@ func health(config *server.Config) error {
 	return errors.New("the server answered, but not with ok")
 }
 
+// untilSignal waits for Ctrl-C, or `docker stop` (SIGTERM).
+func untilSignal() <-chan struct{} {
+	ctx, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	return ctx.Done()
+}
+
 // emailEndTime is how long stopping waits for an email that's being sent, so that it's saved as sent
 // and doesn't go out again after the next start. Docker ends a server that takes 10 seconds to stop.
 const emailEndTime = 5 * time.Second
 
-func serve(config *server.Config) error {
+// serve runs the server. It calls ready once people can use it, and stops when the channel ready
+// gave is closed.
+func serve(config *server.Config, ready func() (stop <-chan struct{})) error {
 	a, err := server.StartApp(config)
 	if err != nil {
 		return err
@@ -390,16 +401,14 @@ func serve(config *server.Config) error {
 	}
 	var local sync.WaitGroup
 	local.Go(func() { server.LocalConnections(a, stop) })
-	// Ctrl-C, or `docker stop` (SIGTERM).
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
+	asked := ready()
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {
 	case err := <-done:
 		close(stop)
 		return err
-	case <-ctx.Done():
+	case <-asked:
 	}
 	close(stop)
 	late := time.After(emailEndTime)
