@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.27.0a
+
+You can go back to 0.26.0a without losing anything.
+
+New:
+- Added an installer for Windows. The server runs in the background and starts with the computer, and needs no Docker and no web address. The README says how to install it, and how to move from Docker.
+- "Church Show Sync" in the Windows Start menu opens the admin page, and the first time the setup page with the Setup Code filled in.
+- On Windows, the admin page says when the computer is set to sleep, or when its network keeps other computers out.
+- Settings can be in a file named `server.env` in the data folder.
+- On Windows, the Second Copy can sign in to a shared folder with a name and password.
+
+Fixed:
+- Every backup, restore and Safety Copy failed when the server ran on Windows.
+
 ## 0.26.0a
 
 You can go back to 0.25.1a without losing anything. Local Connections then stop, and computers use the web address.

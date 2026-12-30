@@ -18,7 +18,7 @@ import (
 )
 
 // VersionString is the server's version.
-const VersionString = "0.26.0a"
+const VersionString = "0.27.0a"
 
 // Config is the settings, from environment variables (see README.md).
 type Config struct {

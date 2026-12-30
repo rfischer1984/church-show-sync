@@ -18,6 +18,70 @@ The server is in alpha. Keep backups, and install updates on a weekday so you ha
 - Tells admins when a newer server version is out.
 - Accepts Local Connections: encrypted connections on your own network, without a web address.
 
+## Install it on Windows
+
+Use this if you don't know Docker. You need a computer with 64-bit Windows 10 or 11, or Windows Server 2019 or newer, that stays on. The other computers need Church Show 0.91.0 or newer.
+
+1. On the [releases page](https://github.com/rfischer1984/church-show-sync/releases), open the newest version and download the file that ends in `-windows.msi`.
+2. Open it and choose **Install**. Windows asks for an administrator. The installer isn't signed yet, so Windows may first say that it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**. A computer with Smart App Control turned on doesn't offer that and can't install it.
+3. Choose **Finish**. Your browser opens the setup page with the Setup Code filled in. Give the server your church's name and make your admin account.
+4. On another computer on the same network, open Settings in Church Show, choose **Account**, then **Add Server…**, and pick your server. Compare the Server Code with the one on the admin page, and sign in.
+5. Add an account for each person under Users.
+
+The server runs in the background and starts with the computer, before anyone signs in. **Church Show Sync** in the Start menu opens the admin page, which opens only on that computer.
+
+Other things to know:
+
+- **Sleep:** nobody can sync while the computer sleeps. In Windows's settings, search for "sleep" and set it to **Never** while plugged in.
+- **Network:** Windows must treat your network as private. On a public one, the firewall keeps other computers out. The admin page tells you when that's so.
+- **Your data** is in `C:\ProgramData\Church Show Sync`. Only the server and the computer's administrators can open it.
+- **When it doesn't start,** choose Church Show Sync in the Start menu, which says why. The log is in `logs` in the data folder.
+- **Update:** run the newer installer. To go back, run the older one. Accounts, files and backups stay.
+- **Uninstall:** in Windows's settings, under Apps. Your data stays in the folder above, and a new installation finds it again. Delete the folder yourself if you don't want it anymore.
+
+### Keep a Second Copy on Windows
+
+Make a folder on a USB drive, such as `E:\Church Show Sync`. On the admin page, open Settings, type the folder under Second Copy and choose **Use This Folder**.
+
+For a folder on another computer or a NAS, type its full path, such as `\\nas\backups\church-show`. The server can't see drive letters that a person set up for a network folder. If the folder needs a name and password:
+
+1. Make an account on the NAS that can open only that folder.
+2. Open Notepad with **Run as administrator**, and save a file named `server.env` in the data folder:
+
+   ```sh
+   SYNC_BACKUP_COPY_USER=nas\churchbackup
+   SYNC_BACKUP_COPY_PASSWORD=its password
+   ```
+
+3. Restart the computer, and choose the folder on the admin page.
+
+### Use commands and settings on Windows
+
+Open a terminal with **Run as administrator** for the [commands](#commands), such as `suite-sync backup`. The [settings](#settings) go in `server.env` in the data folder, one on each line. Restart the server after you change them:
+
+```sh
+net stop ChurchShowSync
+net start ChurchShowSync
+```
+
+### Restore a backup, or move from Docker, on Windows
+
+1. On the old server, make a backup and copy the whole backup folder to the Windows computer, for example on a USB drive. Then stop the old server for good.
+2. Install the server on Windows. You don't need to make an account.
+3. In a terminal opened with **Run as administrator**, restore the newest backup and restart the server:
+
+   ```sh
+   suite-sync restore "E:\backups\sync-1797860000.sqlite"
+   net stop ChurchShowSync
+   net start ChurchShowSync
+   ```
+
+4. Everyone's accounts and libraries are there again. The new server has another key, so on computers that were connected on your network, remove the server in Church Show and add it again with the new Server Code.
+
+### Add a web address on Windows
+
+The installed server doesn't get a certificate by itself. Use a reverse proxy or tunnel on the same computer, and send it to `http://127.0.0.1:8099`. Set `SYNC_TRUSTED_PROXIES=127.0.0.1` in `server.env`. Then type the address on the admin page, under Local Connections in Settings. Computers learn it the next time they connect on your network.
+
 ## Set it up with Docker
 
 You need:
@@ -278,21 +342,22 @@ Use the file name you wrote down. If you didn't, try to start the older version.
 
 ## Settings
 
-Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits, the Second Copy folder, Local Connections and the check for new server versions on the admin page, and a value saved there wins.
+Set these under `environment` in `compose.yaml`, or in `server.env` on Windows. An admin can also change the storage and backup limits, the Second Copy folder, Local Connections and the check for new server versions on the admin page, and a value saved there wins.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `SYNC_DATA` | `data` (`/data` in Docker) | Folder for the database and files |
-| `SYNC_ADDR` | `0.0.0.0:8099` | Address and port the server listens on |
+| `SYNC_DATA` | `data` (`/data` in Docker, `C:\ProgramData\Church Show Sync` when installed on Windows) | Folder for the database and files |
+| `SYNC_ADDR` | `0.0.0.0:8099` (`127.0.0.1:8099` when installed on Windows) | Address and port the server listens on |
 | `SYNC_TRUSTED_PROXIES` | none | Addresses or ranges of your reverse proxies, separated by commas |
 | `SYNC_BEHIND_CLOUDFLARE` | off | Set to `1` when the server is behind Cloudflare |
-| `SYNC_LOCAL` | off | Set to `1` to accept Local Connections, on a server outside Docker |
+| `SYNC_LOCAL` | off (on when installed on Windows) | Set to `1` to accept Local Connections, on a server outside Docker |
 | `SYNC_LOCAL_ADDRESS` | none | The server's local IP address, for Docker. Also turns Local Connections on |
 | `SYNC_LOCAL_LISTEN` | `:47811` | Address and port for Local Connections |
 | `SYNC_MAX_UPLOAD_MB` | `2048` | Largest file a person can upload |
 | `SYNC_QUOTA_MB` | `20480` | Storage for each account. `0` means no limit |
 | `SYNC_BACKUP_DIR` | `backups` in the data folder | Where nightly backups go |
 | `SYNC_BACKUP_COPY_DIR` | none | Folder for the Second Copy, on another disk |
+| `SYNC_BACKUP_COPY_USER`, `SYNC_BACKUP_COPY_PASSWORD` | none | On Windows, the sign-in for a Second Copy folder on another computer |
 | `SYNC_BACKUP_KEEP` | `7` | How many nightly backups to keep |
 | `SYNC_UPDATE_CHECK` | on | Set to `0` so the server doesn't ask GitHub once a day whether a newer version is out |
 | `SYNC_UPDATE_URL` | GitHub's address | Where to ask instead, for testing |

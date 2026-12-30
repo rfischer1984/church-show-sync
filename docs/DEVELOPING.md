@@ -79,6 +79,10 @@ After you change the logo or `church-show-sync.manifest`, run `go run ./tools/wi
 
 GitHub runs them on Linux and Windows. A few skip on Windows and say why. `TestWindowsService` and `TestStartMenu` make a real service, so they need an administrator, and they skip on a computer that has the server installed. In the server, use `renameFile` and `removeFile` (`files.go`) and not `os.Rename` and `os.Remove`, because a virus scanner can have a new file open for a moment.
 
+`tools/windows/build-installer.ps1` builds the Windows installer, and `tools/windows/try-installer.ps1` installs, updates, goes back, repairs and uninstalls it. They need Windows, so GitHub runs them for branches named `try/...` and before publishing. The second one changes the computer it runs on, so don't use one that has the server.
+
+In `installer.wxs`, never change the `UpgradeCode` or a component's `Guid`. Windows finds the older version by them. The service's name and the data folder are also in `internal/server/installed_windows.go`.
+
 `tools/try-image.sh` tries a Docker image as a church would use it: a new server, a restart, an update from the version before and going back. GitHub runs it on every pull request.
 
 ## Publish a version
@@ -90,7 +94,7 @@ Only the maintainer can do this. `.github/workflows/publish.yml` does the work.
 3. Merge the work into `main`.
 4. On GitHub, draft a release with a new tag, `v` and the version, such as `v0.25.0a`. Mark it as a **Pre-release** while the server is in alpha. Choose **Publish release**.
 
-If the merged files are exactly the ones that were tried, that same image gets the version number and `latest`. Otherwise a new one is built and tried first. The last step adds `compose.yaml` to the release. Servers tell their admins about a version only when its release has that file.
+If the merged files are exactly the ones that were tried, that same image gets the version number and `latest`. Otherwise a new one is built and tried first. The Windows installer is always built again from the merged files and tried on a clean computer, and joins the release. The last step adds `compose.yaml`. Servers tell their admins about a version only when its release has that file.
 
 A published version number is never used again for another image. To fix one, publish a new version.
 
