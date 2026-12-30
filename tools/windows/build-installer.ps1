@@ -12,6 +12,7 @@ New-Item -ItemType Directory $payload | Out-Null
 try {
     $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
     go build -trimpath -ldflags '-s -w' -o (Join-Path $payload 'suite-sync.exe') ./cmd/suite-sync
+    go build -trimpath -ldflags '-s -w -H windowsgui' -o (Join-Path $payload 'Church Show Sync.exe') ./cmd/church-show-sync
     Copy-Item tools/windows/logo.ico $payload
     # WiX 5 is the last one without a yearly agreement. Move the two numbers on together.
     $wix = Join-Path $work 'wix'

@@ -19,10 +19,10 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Build it, and one with a lower number to update from
-        shell: pwsh
+        shell: bash
         run: |
-          tools/windows/build-installer.ps1 -Out dist/church-show-sync.msi
-          tools/windows/build-installer.ps1 -Out dist/before.msi -Version 0.1.0
+          tools/say-why.sh pwsh tools/windows/build-installer.ps1 -Out dist/church-show-sync.msi
+          tools/say-why.sh pwsh tools/windows/build-installer.ps1 -Out dist/before.msi -Version 0.1.0
       - name: Use it as a church would
-        shell: pwsh
-        run: tools/windows/try-installer.ps1 -Before dist/before.msi -Now dist/church-show-sync.msi
+        shell: bash
+        run: tools/say-why.sh pwsh tools/windows/try-installer.ps1 -Before dist/before.msi -Now dist/church-show-sync.msi

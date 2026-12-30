@@ -22,6 +22,7 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/rfischer1984/church-show-sync" />
     <Property Id="ARPNOMODIFY" Value="1" />
 
+    <StandardDirectory Id="ProgramMenuFolder" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Church Show Sync" />
     </StandardDirectory>
@@ -47,6 +48,11 @@
         <!-- For suite-sync in a terminal. -->
         <Environment Id="Terminal" Name="PATH" Value="[INSTALLFOLDER]" Part="last" System="yes" Action="set" Permanent="no" />
       </Component>
+      <Component Id="Opener" Guid="3B9B2B1F-0C7D-4E8D-9E53-0E0F7B6C5A21">
+        <File Id="OpenerProgram" Source="$(Payload)\Church Show Sync.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Church Show Sync" Description="Opens the sync server's admin page" WorkingDirectory="INSTALLFOLDER" Advertise="no" Icon="Logo" />
+        </File>
+      </Component>
     </ComponentGroup>
 
     <Feature Id="Main" Title="Church Show Sync">
@@ -55,6 +61,8 @@
 
     <!-- The data folder isn't in here, so uninstalling can't remove it. -->
     <CustomAction Id="AfterInstall" FileRef="ServerProgram" ExeCommand="after-install" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- As the person who installed it, without administrator rights: it opens their browser. -->
+    <CustomAction Id="OpenIt" FileRef="OpenerProgram" ExeCommand="" Impersonate="yes" Return="asyncNoWait" />
     <InstallExecuteSequence>
       <Custom Action="AfterInstall" Before="InstallFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
     </InstallExecuteSequence>
@@ -102,7 +110,8 @@
                  Text="Finish opens it in your browser. You find it again in the Start menu, under Church Show Sync." />
         <Control Id="Line" Type="Line" X="0" Y="156" Width="370" Height="0" />
         <Control Id="Finish" Type="PushButton" X="290" Y="168" Width="62" Height="18" Default="yes" Cancel="yes" Text="Finish">
-          <Publish Event="EndDialog" Value="Return" />
+          <Publish Event="DoAction" Value="OpenIt" Order="1" Condition="NOT Installed AND NOT REMOVE" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
         </Control>
       </Dialog>
 

@@ -66,8 +66,11 @@ try {
     Check ("$listens" -eq '127.0.0.1') "the ordinary listener is on $listens"
 
     Say 'The first admin, a file, and a Local Connection'
-    $code = (Select-String -Path "$data\logs\server.log" -Pattern 'Setup Code: ((?:[0-9A-Z]{4}-){2}[0-9A-Z]{4})' | Select-Object -Last 1).Matches.Groups[1].Value
+    Check (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Church Show Sync.lnk") 'there is no Start menu shortcut'
+    $code = ([regex]'(?:[0-9A-Z]{4}-){2}[0-9A-Z]{4}').Match((Get-Content "$data\setup-code.txt" -Raw)).Value
+    Check $code 'there is no Setup Code'
     Post '/v1/setup' @{ name = 'Pat Lee'; email = 'pat@example.org'; password = $password; code = $code } | Out-Null
+    Check (-not (Test-Path "$data\setup-code.txt")) 'the Setup Code is still there'
     $bytes = [byte[]]::new(900000); [Random]::new().NextBytes($bytes); [IO.File]::WriteAllBytes("$logs\picture", $bytes)
     $hash = (Get-FileHash "$logs\picture" -Algorithm SHA256).Hash.ToLower()
     Invoke-RestMethod "$site/v1/blobs/$hash" -Method Put -InFile "$logs\picture" -Headers @{ Authorization = "Bearer $(SignIn)" } | Out-Null
