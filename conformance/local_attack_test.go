@@ -113,30 +113,35 @@ func TestAStrangersRequestHasToArriveInTime(t *testing.T) {
 	t.Parallel()
 	address, on := localOn(t)
 	s := newT(t, on...)
-	web, err := net.Dial("tcp", s.addr)
-	if err != nil {
-		t.Fatal(err)
+	web := func() net.Conn {
+		conn, err := net.Dial("tcp", s.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(conn, stalledLogin)
+		return conn
 	}
-	_, _ = io.WriteString(web, stalledLogin)
 	for _, c := range []struct {
-		what  string
-		conn  net.Conn
-		limit time.Duration
-	}{{"local", stranger(address), 10 * time.Second}, {"web", web, 30 * time.Second}} {
+		what    string
+		connect func() net.Conn
+		limit   time.Duration
+	}{{"local", func() net.Conn { return stranger(address) }, 10 * time.Second}, {"web", web, 30 * time.Second}} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()
-			defer c.conn.Close()
+			// Only now, because a computer with few processors can keep this test waiting for its turn.
+			start := time.Now()
+			conn := c.connect()
+			defer conn.Close()
 			go func() {
 				for range 60 {
 					time.Sleep(time.Second)
-					if _, err := io.WriteString(c.conn, " "); err != nil {
+					if _, err := io.WriteString(conn, " "); err != nil {
 						return
 					}
 				}
 			}()
-			start := time.Now()
-			_ = c.conn.SetReadDeadline(start.Add(c.limit + 5*time.Second))
-			answer, err := io.ReadAll(c.conn)
+			_ = conn.SetReadDeadline(start.Add(c.limit + 5*time.Second))
+			answer, err := io.ReadAll(conn)
 			if errors.Is(err, os.ErrDeadlineExceeded) || time.Since(start) < c.limit-2*time.Second {
 				t.Fatalf("after %v: %v", time.Since(start), err)
 			}
