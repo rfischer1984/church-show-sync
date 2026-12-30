@@ -398,6 +398,26 @@ export interface EmailInfo {
   failure: { since: number; to: string; reason: string } | null;
 }
 
+/** The Local Connections card. `setup` is `on` without one saved here. */
+export interface LocalInfo {
+  on: boolean;
+  source: 'saved' | 'env' | 'default';
+  setup: boolean;
+  setup_source: 'env' | 'default';
+  /** Why they don't work, or empty. */
+  problem: string;
+  server_code: string | null;
+  addresses: string[];
+  /** SYNC_LOCAL_ADDRESS in the setup file says where computers connect. */
+  address_from_setup: boolean;
+  name: string;
+  announce: boolean;
+  /** Empty when there's none. */
+  web_address: string;
+  updated?: number;
+  updated_by?: string;
+}
+
 export interface BackupMade {
   backup: BackupFile;
   backups: BackupsInfo;

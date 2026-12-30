@@ -66,7 +66,7 @@ func connect(path string) (*sql.DB, error) {
 // because the Rust server refuses a database with a newer user_version, and it ignores tables
 // and indexes it doesn't know (SQLite keeps the indexes up to date for it), so switching back
 // still works.
-var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable, updateCheckTable, lastVersionTable}
+var goOnlyTables = []string{serviceModeTable, activityTable, activityIndexes, settingsTable, deviceInfoTable, mailTable, backupStatusTable, secondCopyTables, lowSpaceTable, backupEmailsTable, updateCheckTable, localTable, lastVersionTable}
 
 // errNewerDatabase: the database's schema is newer than this server knows.
 var errNewerDatabase = errors.New("this database was made by a newer version of Church Show Sync")

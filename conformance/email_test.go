@@ -45,6 +45,8 @@ type mailbox struct {
 	auth string
 	// refuse is its answer to an email, in place of taking it.
 	refuse string
+	// slow is how long it takes to answer once it has an email, and slowBye to answer the goodbye.
+	slow, slowBye time.Duration
 
 	mu       sync.Mutex
 	messages []mailed
@@ -178,8 +180,10 @@ func (b *mailbox) talk(conn net.Conn) {
 			b.mu.Lock()
 			b.messages = append(b.messages, m)
 			b.mu.Unlock()
+			time.Sleep(b.slow)
 			say("250 taken")
 		case "QUIT":
+			time.Sleep(b.slowBye)
 			say("221 bye")
 			return
 		default:

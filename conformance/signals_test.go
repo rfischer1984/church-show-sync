@@ -38,10 +38,10 @@ func (l *listener) hold(seconds int) <-chan Res {
 	if l.marker != "" {
 		q.Set("since", l.marker)
 	}
-	req, _ := http.NewRequest("GET", "http://"+l.s.addr+"/v1/wait?"+q.Encode(), nil)
+	req, _ := http.NewRequest("GET", l.s.url("/v1/wait?"+q.Encode()), nil)
 	req.Header.Set("authorization", "Bearer "+l.token)
 	out := make(chan Res, 1)
-	go func() { out <- send(req) }()
+	go func() { out <- sendWith(l.s.httpClient(), req) }()
 	return out
 }
 

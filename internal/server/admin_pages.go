@@ -1,7 +1,7 @@
 package server
 
 // Routes behind the admin page's Devices, Shows, Service Mode (service_mode.go), Sync Activity
-// (activity.go) and Settings (settings.go, mail_settings.go, backups_admin.go, second_copy.go, update_check.go) pages. They
+// (activity.go) and Settings (settings.go, mail_settings.go, local_settings.go, backups_admin.go, second_copy.go, update_check.go) pages. They
 // answer only an admin signed in on the admin page itself (requireAdminPage), and they read
 // nothing from personal libraries beyond whether an account has one. The Rust server doesn't have these routes.
 
@@ -25,6 +25,8 @@ func registerAdminPages(m *Mux, a *App) {
 	m.Route(a, "GET /v1/admin/email", adminEmail)
 	m.Route(a, "PUT /v1/admin/email", adminEmailSave)
 	m.Route(a, "POST /v1/admin/email/test", adminEmailTest)
+	m.Route(a, "GET /v1/admin/local", adminLocal)
+	m.Route(a, "PUT /v1/admin/local", adminLocalSave)
 	m.Route(a, "GET /v1/admin/backups", adminBackups)
 	m.Route(a, "POST /v1/admin/backups", adminBackupNow)
 	m.Route(a, "GET /v1/admin/backups/{name}", adminBackupDownload)
@@ -84,7 +86,7 @@ func adminDeviceSignOut(a *App, w http.ResponseWriter, r *http.Request) error {
 	if err := a.DB.Run(func(c *Conn) (err error) { owner, err = devicesAdminSignOut(c, id, &s.User); return }); err != nil {
 		return deviceErr(err)
 	}
-	a.Signals.mayHaveSignedOut(owner)
+	a.mayHaveSignedOut(owner)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

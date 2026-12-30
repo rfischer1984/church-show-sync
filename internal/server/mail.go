@@ -29,6 +29,8 @@ const (
 	mailConnectTime = 10 * time.Second
 	// mailTotalTime is how long one email may take, connecting included.
 	mailTotalTime = 30 * time.Second
+	// mailByeTime is how long the mail server may take to answer the goodbye.
+	mailByeTime = time.Second
 )
 
 var (
@@ -151,6 +153,7 @@ func (m *mailSettings) deliver(password, to string, message []byte, limit time.D
 		return m.problem(err)
 	}
 	// The mail server has the email now, so how the goodbye goes doesn't matter.
+	_ = conn.SetDeadline(time.Now().Add(mailByeTime))
 	_ = c.Quit()
 	return nil
 }

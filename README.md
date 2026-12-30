@@ -16,6 +16,7 @@ The server is in alpha. Keep backups, and install updates on a weekday so you ha
 - Backs up the database and uploaded files every night and checks each backup. It can keep a Second Copy on another drive.
 - Emails the admins when backups fail, if you set up a mail server.
 - Tells admins when a newer server version is out.
+- Accepts Local Connections: encrypted connections on your own network, without a web address.
 
 ## Set it up with Docker
 
@@ -25,11 +26,13 @@ You need:
 - A web address, such as `sync.example.org`, that points to that computer.
 - Ports 80 and 443 open from the internet to that computer.
 
+If every computer is on one network, you can do without the web address and the ports. See [Use it on your own network only](#use-it-on-your-own-network-only).
+
 The server runs on Intel, AMD and ARM computers, including a 64-bit Raspberry Pi.
 
 Use Linux if you can. Docker on a Mac or Windows computer may give the server the same IP address for every visitor. The sign-in limit counts by address, so 50 wrong sign-ins from anyone can lock everyone out for up to 15 minutes.
 
-Church Show only connects over HTTPS. `compose.yaml` includes [Caddy](https://caddyserver.com/), which gets and renews the certificate.
+Over the internet, Church Show only connects over HTTPS. `compose.yaml` includes [Caddy](https://caddyserver.com/), which gets and renews the certificate.
 
 1. Make a folder named `church-show-sync` and open a terminal in it.
 
@@ -51,7 +54,7 @@ Church Show only connects over HTTPS. `compose.yaml` includes [Caddy](https://ca
    docker compose up -d
    ```
 
-5. Find the Setup Code in the server's log. It looks like `ACDE-FGHJ-KMNP`. If there's more than one, use the newest.
+5. Find the Setup Code in the server's log. It looks like `ACDE-FGHJ-KMNP` and comes after the words "Setup Code". If there's more than one, use the newest.
 
    ```sh
    docker compose logs sync
@@ -80,6 +83,84 @@ If the server is behind Cloudflare, set `SYNC_BEHIND_CLOUDFLARE` to `1`. Cloudfl
 3. Type your email and password, then sign in.
 
 Repeat this on each computer.
+
+## Local Connections
+
+With Local Connections on, computers on the server's own network connect straight to it. Large media stays on your network, and Cloudflare's upload limit doesn't apply. This needs Church Show 0.91.0 or newer. Older versions keep using the web address.
+
+A computer that's already signed in learns the local address by itself. It uses that address when the server is in reach, and the web address everywhere else.
+
+### Turn it on with Docker
+
+1. Find the local IP address of the computer that runs the server, such as `192.168.1.20`. Set your router to keep it the same.
+
+2. In `compose.yaml`, add the marked lines to `sync`, with your own address. The rest of `sync` stays as it is:
+
+   ```yaml
+     sync:
+       image: ghcr.io/rfischer1984/church-show-sync:${SYNC_VERSION:-latest}
+       restart: unless-stopped
+       environment:
+         SYNC_TRUSTED_PROXIES: 172.29.83.0/24,fd5c:7a1e:83::/64
+         SYNC_LOCAL_ADDRESS: 192.168.1.20   # add this line
+       ports:                               # add this line and the next
+         - "47811:47811"
+       volumes:
+         - sync_data:/data
+       networks: [web]
+   ```
+
+3. Update to 0.26.0a or newer and start it. An older server ignores the new setting.
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. On the admin page, open Settings. Local Connections shows the Server Code and the address. Give the server a name, check that the Web Address is right and choose **Save**. It must be the same address that people type in Church Show. Without it, computers that sign in over the internet can't find the local one.
+
+Don't forward port 47811 on your router. The server turns away visitors from outside your network, but Docker can hide where a visitor comes from.
+
+### Connect a computer that isn't signed in yet
+
+If your server has a web address, type that in Church Show, as under [Connect Church Show](#connect-church-show). The computer finds the local address by itself, and people can sign in from anywhere.
+
+If it has none:
+
+1. In Church Show, open Settings and choose Account.
+2. Pick the server from the list. If it isn't there, type its local address. A server in Docker isn't listed, because its announcement doesn't leave the container.
+3. Compare the Server Code with the one on the admin page, or in the server's log. Only continue if they match.
+4. Type your email and password, then sign in.
+
+Church Show asks for the code once on each computer. If it later says that the server has another key, it doesn't connect. When you've rebuilt the server from a backup, that's expected: remove the server in Church Show and add it again with the new code. The computer then downloads everything again. When you haven't, find out why before you sign in.
+
+### Use it on your own network only
+
+A server without a web address needs no Caddy and no open ports to the internet. Laptops then sync only while they're on the same network.
+
+1. Follow steps 1 and 2 under [Set it up with Docker](#set-it-up-with-docker).
+
+2. In `compose.yaml`, remove the whole `caddy` service. Turn on Local Connections as in the steps above, and add one more line under `ports`, for the admin page:
+
+   ```yaml
+       ports:
+         - "47811:47811"
+         - "127.0.0.1:8099:8099"
+   ```
+
+3. Run `docker compose up -d`.
+
+4. In a browser on that computer, open `http://localhost:8099/admin` and make your admin account with the Setup Code from the log.
+
+The admin page then opens only on that computer. If it has no screen, make the first admin with the command under [Set it up with Docker](#set-it-up-with-docker), and find the Server Code in the log. An admin can add accounts and reset passwords in Church Show on any computer.
+
+### Add a web address later
+
+1. In `compose.yaml`, put the `caddy` service back, or download the file again and add your Local Connections lines to it.
+2. Add `SYNC_DOMAIN` to `.env`, point the address to the server and open ports 80 and 443, as under [Set it up with Docker](#set-it-up-with-docker). Then run `docker compose up -d`.
+3. On the admin page, open Settings, type the address under Local Connections and choose **Save**.
+
+Each computer learns the address the next time it connects on your own network. Until then it works only there. Signing in and changing a password still need your own network on those computers.
 
 ## Back up and restore
 
@@ -139,6 +220,14 @@ The command checks every file. It replaces missing and damaged files on the serv
 
 The mail password isn't in backups, so on a new server type it again under Email.
 
+The key for Local Connections isn't in backups either. On a new server they're off after a restore, unless the setup file turns them on. If the new server replaces the old one, turn them on under Settings. Once the web address leads to the new server, computers that signed in with it carry on by themselves. On a computer that signed in on your network, remove the server in Church Show and add it again with the new Server Code.
+
+### Try things out on a copy
+
+Restore a backup into an empty data folder on another computer, and leave Local Connections off there. Don't let computers that people use sign in to it.
+
+Never run a copy of the whole data folder beside the original. The copy has the same key and accepts the same sign-ins, so computers can't tell the two apart. Some work would go to one server and some to the other, and nothing brings it together again. To move the server to another computer, stop the old one for good before you start the new one.
+
 ## Update
 
 The admin page says when a newer version of the server is out and links to what changed. The server never updates itself. Pick a weekday, and run these in the server's folder:
@@ -189,7 +278,7 @@ Use the file name you wrote down. If you didn't, try to start the older version.
 
 ## Settings
 
-Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits, the Second Copy folder and the check for new server versions on the admin page, and a value saved there wins.
+Set these under `environment` in `compose.yaml`. An admin can also change the storage and backup limits, the Second Copy folder, Local Connections and the check for new server versions on the admin page, and a value saved there wins.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -197,6 +286,9 @@ Set these under `environment` in `compose.yaml`. An admin can also change the st
 | `SYNC_ADDR` | `0.0.0.0:8099` | Address and port the server listens on |
 | `SYNC_TRUSTED_PROXIES` | none | Addresses or ranges of your reverse proxies, separated by commas |
 | `SYNC_BEHIND_CLOUDFLARE` | off | Set to `1` when the server is behind Cloudflare |
+| `SYNC_LOCAL` | off | Set to `1` to accept Local Connections, on a server outside Docker |
+| `SYNC_LOCAL_ADDRESS` | none | The server's local IP address, for Docker. Also turns Local Connections on |
+| `SYNC_LOCAL_LISTEN` | `:47811` | Address and port for Local Connections |
 | `SYNC_MAX_UPLOAD_MB` | `2048` | Largest file a person can upload |
 | `SYNC_QUOTA_MB` | `20480` | Storage for each account. `0` means no limit |
 | `SYNC_BACKUP_DIR` | `backups` in the data folder | Where nightly backups go |

@@ -1,6 +1,6 @@
 package server
 
-// The HTTP API. Every request except /health, /v1/login, /v1/setup and
+// The HTTP API. Every request except /health, /v1/hello, /v1/proof, /v1/login, /v1/setup and
 // the update routes needs `Authorization: Bearer <token>`; the token decides the user and the
 // app. This file has the core routes and personal sync; accounts, files and releases have
 // their own files.
@@ -14,10 +14,10 @@ import (
 func registerAPI(m *Mux, a *App) {
 	m.Route(a, "GET /health", health)
 	m.Route(a, "POST /v1/login", loginHandler)
-	m.Route(a, "GET /v1/setup", setupNeeded)
-	m.Route(a, "POST /v1/setup", setUp)
 	m.Route(a, "POST /v1/logout", logout)
 	m.Route(a, "GET /v1/me", me)
+	m.Route(a, "GET /v1/server", serverInfo)
+	m.Route(a, "GET /v1/proof", proveAddress)
 	m.Route(a, "POST /v1/password", password)
 	m.Route(a, "DELETE /v1/devices/{id}", removeDevice)
 	m.Route(a, "GET /v1/spaces", listSpaces)

@@ -23,7 +23,7 @@ COPY --from=build --chown=10001:10001 /empty /data
 USER 10001:10001
 ENV HOME=/data SYNC_DATA=/data SYNC_ADDR=0.0.0.0:8099
 VOLUME /data
-EXPOSE 8099
+EXPOSE 8099 47811
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["suite-sync", "health"]
 ENTRYPOINT ["suite-sync"]
 CMD ["serve"]

@@ -17,12 +17,21 @@ import (
 )
 
 // VersionString is the server's version.
-const VersionString = "0.25.1a"
+const VersionString = "0.26.0a"
 
 // Config is the settings, from environment variables (see README.md).
 type Config struct {
 	Data string
 	Addr string
+	// Local is whether to accept Local Connections (local_connections.go), on LocalListen, unless
+	// an admin chose on the Settings page.
+	Local       bool
+	LocalListen string
+	// LocalAddress is the address and port computers should use for them. Empty: the server's own.
+	LocalAddress string
+	// LocalAnnounceTo is where the announcement goes (announcement.go). Not valid: to every network
+	// the server is on. It's for the tests.
+	LocalAnnounceTo netip.AddrPort
 	// Proxies (Caddy, a Cloudflare tunnel) whose X-Forwarded-For is believed. Empty: believe
 	// nobody.
 	TrustedProxies []Cidr
@@ -95,6 +104,24 @@ func ConfigFromEnv() (*Config, error) {
 	if s, ok := v("SYNC_ADDR"); ok {
 		c.Addr = s
 	}
+	c.LocalListen = fmt.Sprintf(":%d", LocalPort)
+	if s, ok := v("SYNC_LOCAL_LISTEN"); ok {
+		c.LocalListen = strings.TrimSpace(s)
+	}
+	if s, ok := v("SYNC_LOCAL_ADDRESS"); ok {
+		if c.LocalAddress, err = parseLocalAddress(s); err != nil {
+			return nil, err
+		}
+		c.Local = true
+	}
+	if s, ok := v("SYNC_LOCAL_ANNOUNCE_TO"); ok {
+		if c.LocalAnnounceTo, err = netip.ParseAddrPort(strings.TrimSpace(s)); err != nil {
+			return nil, fmt.Errorf("SYNC_LOCAL_ANNOUNCE_TO must be an address and port, not \"%s\"", s)
+		}
+	}
+	if s, ok := v("SYNC_LOCAL"); ok {
+		c.Local = isOn(s)
+	}
 	if s, ok := v("SYNC_BEHIND_CLOUDFLARE"); ok {
 		c.BehindCloudflare = s == "1" || s == "true" || s == "yes"
 	}
@@ -126,12 +153,16 @@ func ConfigFromEnv() (*Config, error) {
 	}
 	c.UpdateCheck, c.UpdateURL = true, updateURL
 	if s, ok := v("SYNC_UPDATE_CHECK"); ok {
-		c.UpdateCheck = slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(strings.TrimSpace(s)))
+		c.UpdateCheck = isOn(s)
 	}
 	if s, ok := v("SYNC_UPDATE_URL"); ok {
 		c.UpdateURL = strings.TrimSpace(s)
 	}
 	return c, nil
+}
+
+func isOn(s string) bool {
+	return slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(strings.TrimSpace(s)))
 }
 
 // DBPath is the database file.
@@ -276,6 +307,8 @@ type App struct {
 	Passwords *Passwords
 	Uploads   *UploadSlots
 	Signals   *Signals
+	// local is Local Connections (local_connections.go).
+	local localConnections
 	// setupCode is this start's Setup Code, or empty when there were accounts (setup.go).
 	setupCode string
 	// serviceWatch notices Service Mode ending (signals.go).
@@ -354,7 +387,7 @@ func OpenApp(config *Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), updateWake: make(chan struct{}, 1), Config: config}, nil
+	return &App{DB: db, Blobs: blobs, Limiter: NewLimiter(), Passwords: newPasswords(), Uploads: &UploadSlots{m: map[ID]int{}}, Signals: newSignals(), secondCopy: newSecondCopy(), emails: newEmailer(), updateWake: make(chan struct{}, 1), local: localConnections{wake: make(chan struct{}, 1)}, Config: config}, nil
 }
 
 // UploadSlots counts the uploads running now, per user, up to UploadsPerUser each.

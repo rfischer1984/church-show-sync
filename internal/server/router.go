@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ import (
 type HandlerFunc func(a *App, w http.ResponseWriter, r *http.Request) error
 
 // Mux collects routes with net/http ServeMux-style patterns ("GET /v1/blobs/{hash}").
-// Router() matches them the way axum's router does: the path first, a static segment winning
+// It matches them the way axum's router does: the path first, a static segment winning
 // over a {param} at the same place whatever the method (so `GET /v1/blobs/info` is 405, not a
 // lookup of a hash called "info"); then the method, with 405 and an empty body when it isn't
 // one the path has; and the JSON 404 fallback.
@@ -133,40 +134,51 @@ func requestSegments(r *http.Request) []string {
 	return segs
 }
 
-// Router is every route the server answers.
+// Router is every route the server answers, except on Local Connections (LocalRouter).
 func Router(a *App) http.Handler {
 	m := &Mux{}
+	registerApp(m, a)
+	registerSetup(m, a)
+	registerTeamsAdmin(m, a)
+	registerAdminPages(m, a)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limitBodyTime(w, r, strangerBodyTime, 0)
+		m.ServeHTTP(w, r)
+	})
+}
+
+// registerApp is the routes that aren't only for the admin page.
+func registerApp(m *Mux, a *App) {
 	registerAPI(m, a)
 	registerTeams(m, a)
-	registerTeamsAdmin(m, a)
 	registerSharesAdmin(m, a)
 	registerTeamServices(m, a)
 	registerResumable(m, a)
 	registerTeamTemplates(m, a)
-	registerAdminPages(m, a)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		segs := requestSegments(r)
-		p := m.match(segs)
-		if p == nil {
-			writeError(w, &APIError{http.StatusNotFound, "There's nothing at that address."})
-			return
+}
+
+func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	segs := requestSegments(r)
+	p := m.match(segs)
+	if p == nil {
+		writeError(w, &APIError{http.StatusNotFound, nothingThere})
+		return
+	}
+	h := p.handlers[r.Method]
+	if h == nil && r.Method == "HEAD" {
+		h = p.handlers["GET"]
+	}
+	if h == nil {
+		w.Header().Set("Allow", allowHeader(p.methods))
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	for i, name := range p.params {
+		if name != "" {
+			r.SetPathValue(name, segs[i])
 		}
-		h := p.handlers[r.Method]
-		if h == nil && r.Method == "HEAD" {
-			h = p.handlers["GET"]
-		}
-		if h == nil {
-			w.Header().Set("Allow", allowHeader(p.methods))
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		for i, name := range p.params {
-			if name != "" {
-				r.SetPathValue(name, segs[i])
-			}
-		}
-		h.ServeHTTP(w, r)
-	})
+	}
+	h.ServeHTTP(w, r)
 }
 
 // ------------------------------------------------------------------ errors and extractors
@@ -180,6 +192,8 @@ type APIError struct {
 func (e *APIError) Error() string { return e.Msg }
 
 func apiErr(code int, msg string) *APIError { return &APIError{code, msg} }
+
+const nothingThere = "There's nothing at that address."
 
 const internalError = "The sync server had a problem. Try again in a moment; if it keeps happening, tell the server's admin."
 
@@ -252,6 +266,9 @@ func decodeJSON(r *http.Request, v any, limit int64) error {
 		return apiErr(http.StatusRequestEntityTooLarge, "That request is too big.")
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, limit))
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return apiErr(http.StatusRequestTimeout, "The request took too long to arrive. Try again.")
+	}
 	if err != nil {
 		return apiErr(http.StatusRequestEntityTooLarge, "That request is too big.")
 	}
@@ -293,7 +310,8 @@ func session(a *App, r *http.Request) (*Session, error) {
 	return authenticated(a, r, requestSeen(a, r))
 }
 
-// listeningSession is session for a request that only waits for a signal. It isn't recorded as
+// listeningSession is session for a request that only waits for a signal, or asks about the
+// server. It isn't recorded as
 // a check-in: Ready and Up to date on the admin page mean a computer fetched since a change,
 // not that it was told about one.
 func listeningSession(a *App, r *http.Request) (*Session, error) {
@@ -305,6 +323,7 @@ func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) 
 	token, ok := strings.CutPrefix(h, "Bearer ")
 	token = strings.TrimSpace(token)
 	if !visibleASCII(h) || !ok || token == "" || len(token) > 200 {
+		callerRefused(r)
 		return nil, apiErr(http.StatusUnauthorized, "Sign in first.")
 	}
 	th := tokenHash(token)
@@ -313,8 +332,10 @@ func authenticated(a *App, r *http.Request, seen *deviceSeen) (*Session, error) 
 		return nil, err
 	}
 	if s == nil {
+		callerRefused(r)
 		return nil, apiErr(http.StatusUnauthorized, "This device was signed out. Sign in again.")
 	}
+	callerSignedIn(r, s)
 	return s, nil
 }
 

@@ -36,6 +36,14 @@ Churches don't update every computer on the same day. A new server has to work w
 
 A computer can ask to be told when there's something new (`GET /v1/wait`, in `internal/server/signals.go`). If you add a route that saves something other computers show, call one of the `signal` functions there after saving. If it can sign a computer out, call `mayHaveSignedOut`. A missed signal loses nothing, because computers also check on their own.
 
+## Local Connections
+
+`internal/server/local_connections.go` runs a second listener, with TLS and the server's own key (`identity.go`). It has the app's routes and not the admin page's. If you add a route, register it in the group it belongs to.
+
+Church Show works out the key's hash and the Server Code by itself, so neither can change. `TestServerCodeExample` has an example that the app's tests use too. The announcement (`announce.go`) can get new fields, but don't rename or remove one.
+
+For tests, `SYNC_LOCAL_ANNOUNCE_TO` sends the announcement to one address instead of the whole network.
+
 ## Tests
 
 `go test ./...` runs everything. The tests in `conformance` build the program, start it on a free port with a temporary data folder, and remove it afterwards. Set `SERVER_BIN` to test a program you already built.

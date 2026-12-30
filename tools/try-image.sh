@@ -7,6 +7,7 @@ image=$1 before=$2
 run=church-show-sync-try-$$
 port=${TRY_PORT:-18099}
 site=http://127.0.0.1:$port
+local_port=${TRY_LOCAL_PORT:-18098}
 password="only for this try $RANDOM$RANDOM"
 work=$(mktemp -d)
 
@@ -26,8 +27,8 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 # start <image> <volume>: replaces the running server and waits for Docker to call it healthy.
 start() {
   docker rm -f "$run" > /dev/null 2>&1 || true
-  docker run -d --name "$run" --health-interval 1s -e SYNC_UPDATE_CHECK=0 \
-    -p "127.0.0.1:$port:8099" -v "$2:/data" "$1" > /dev/null
+  docker run -d --name "$run" --health-interval 1s -e SYNC_UPDATE_CHECK=0 -e SYNC_LOCAL_ADDRESS=192.168.1.20 \
+    -p "127.0.0.1:$port:8099" -p "127.0.0.1:$local_port:47811" -v "$2:/data" "$1" > /dev/null
   for _ in $(seq 60); do
     case $(docker inspect -f '{{.State.Health.Status}}' "$run") in
       healthy) return ;;
@@ -71,12 +72,16 @@ new_version=$(curl -fsS "$site/health" | jq -er .version)
 [ -z "${EXPECT_VERSION:-}" ] || [ "$new_version" = "$EXPECT_VERSION" ] || fail "it says version $new_version"
 
 say "Making the first admin with the Setup Code from the log"
-setup_code=$(docker logs "$run" 2>&1 | grep -oE '([0-9A-Z]{4}-){2}[0-9A-Z]{4}' | tail -1)
+setup_code=$(docker logs "$run" 2>&1 | grep -oE 'Setup Code: ([0-9A-Z]{4}-){2}[0-9A-Z]{4}' | tail -1 | cut -d' ' -f3)
 post /v1/setup none "$(jq -n --arg p "$password" --arg c "$setup_code" '{name: "Pat Lee", email: "pat@example.org", password: $p, code: $c}')" > /dev/null
 curl -fsS "$site/v1/setup" | jq -e '.needed == false' > /dev/null || fail "setup is still open"
 token=$(sign_in)
 upload "$token"
 fetch /v1/admin/backups "$token" > /dev/null
+
+say "A Local Connection, with the server's own certificate"
+curl -fsSk "https://127.0.0.1:$local_port/v1/hello" | jq -e --arg v "$new_version" '.version == $v' > /dev/null || fail "no Local Connection"
+fetch /v1/server "$token" | jq -e '.local_addresses == ["192.168.1.20:47811"] and (.server_code | length) == 14' > /dev/null || fail "the server doesn't give its local address"
 
 say "Stopping and starting it again with the same data"
 start "$image" "$run-new"
