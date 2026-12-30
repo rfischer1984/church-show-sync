@@ -4,6 +4,7 @@ package server
 // server, and whether it announces itself. local_connections.go does what's saved here.
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -15,7 +16,8 @@ import (
 )
 
 const (
-	// defaultServerName is what computers call this server until an admin names it.
+	// defaultServerName is what computers call this server until an admin names it, unless it has
+	// its computer's name (Config.ServerName).
 	defaultServerName = "Church Show Sync"
 	// ServerNameChars keeps the announcement in one small packet.
 	ServerNameChars = 100
@@ -32,6 +34,8 @@ type localSettings struct {
 	Updated    *int64
 	UpdatedBy  string
 }
+
+func (c *Config) serverName() string { return cmp.Or(c.ServerName, defaultServerName) }
 
 // localSetupSource says where the setting comes from when none is saved.
 func localSetupSource(cfg *Config) string {

@@ -14,7 +14,7 @@ const localTable = `CREATE TABLE IF NOT EXISTS local_settings(
 
 // localLoad is the settings in effect: the saved ones over the setup file's.
 func localLoad(c *Conn, cfg *Config) (localSettings, error) {
-	set := localSettings{On: cfg.Local, Source: localSetupSource(cfg), Announce: true, Name: defaultServerName}
+	set := localSettings{On: cfg.Local, Source: localSetupSource(cfg), Announce: true, Name: cfg.serverName()}
 	var on sql.NullBool
 	var name string
 	var updated int64
@@ -45,7 +45,7 @@ func localSave(c *Conn, cfg *Config, before localSettings, change *LocalSave, by
 		if change.Name != nil {
 			next.Name = *change.Name
 		}
-		if next.Name == defaultServerName {
+		if next.Name == cfg.serverName() {
 			next.Name = ""
 		}
 		if change.WebAddress != nil {

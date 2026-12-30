@@ -5,6 +5,7 @@ package server
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -55,14 +56,49 @@ type Config struct {
 	// FromEnv names the variables that were set (the rest are defaults), so the admin page's
 	// Settings can say where a value comes from.
 	FromEnv map[string]bool
+	// Unknown is the names in server.env that this version doesn't know.
+	Unknown []string
+	// ServerName is what computers call this server until an admin names it. Empty: defaultServerName.
+	ServerName string
 }
 
-// ConfigFromEnv reads the same variables, with the same defaults, as the Rust server.
+// ConfigFromEnv reads the same variables, with the same defaults, as the Rust server. What isn't
+// set comes from server.env in the data folder (env_file.go), and then from the installed server's
+// defaults (installed.go).
 func ConfigFromEnv() (*Config, error) {
+	data := DataFolder()
+	defaults := installedDefaults()
+	if defaults != nil {
+		if err := checkInstalledFolder(data); err != nil {
+			return nil, err
+		}
+	}
+	file, err := readEnvFile(data)
+	if err != nil {
+		return nil, err
+	}
+	c, last, err := configFrom(data, defaults, file)
+	if err != nil {
+		if _, ok := file[last]; ok && strings.TrimSpace(os.Getenv(last)) == "" {
+			err = fmt.Errorf("%s: %w", filepath.Join(data, envFile), err)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+// configFrom also gives the last variable it looked at, which is the wrong one after an error.
+func configFrom(data string, defaults *installed, file map[string]string) (_ *Config, last string, _ error) {
 	fromEnv := map[string]bool{}
+	left := maps.Clone(file)
 	v := func(k string) (string, bool) {
-		s, ok := os.LookupEnv(k)
-		if !ok || strings.TrimSpace(s) == "" {
+		last = k
+		delete(left, k)
+		s := os.Getenv(k)
+		if strings.TrimSpace(s) == "" {
+			s = file[k]
+		}
+		if strings.TrimSpace(s) == "" {
 			return "", false
 		}
 		fromEnv[k] = true
@@ -79,11 +115,10 @@ func ConfigFromEnv() (*Config, error) {
 		}
 		return n, nil
 	}
-	data := "data"
-	if s, ok := v("SYNC_DATA"); ok {
-		data = s
-	}
 	c := &Config{Data: data, Addr: "0.0.0.0:8099", FromEnv: fromEnv}
+	if defaults != nil {
+		c.Addr, c.Local, c.ServerName = defaults.addr, true, defaults.name
+	}
 	if s, ok := v("SYNC_TRUSTED_PROXIES"); ok {
 		for _, p := range strings.Split(s, ",") {
 			p = strings.TrimSpace(p)
@@ -92,14 +127,14 @@ func ConfigFromEnv() (*Config, error) {
 			}
 			cidr, err := ParseCidr(p)
 			if err != nil {
-				return nil, err
+				return nil, last, err
 			}
 			c.TrustedProxies = append(c.TrustedProxies, cidr)
 		}
 	}
 	quota, err := num("SYNC_QUOTA_MB", 20480)
 	if err != nil {
-		return nil, err
+		return nil, last, err
 	}
 	if s, ok := v("SYNC_ADDR"); ok {
 		c.Addr = s
@@ -110,13 +145,13 @@ func ConfigFromEnv() (*Config, error) {
 	}
 	if s, ok := v("SYNC_LOCAL_ADDRESS"); ok {
 		if c.LocalAddress, err = parseLocalAddress(s); err != nil {
-			return nil, err
+			return nil, last, err
 		}
 		c.Local = true
 	}
 	if s, ok := v("SYNC_LOCAL_ANNOUNCE_TO"); ok {
 		if c.LocalAnnounceTo, err = netip.ParseAddrPort(strings.TrimSpace(s)); err != nil {
-			return nil, fmt.Errorf("SYNC_LOCAL_ANNOUNCE_TO must be an address and port, not \"%s\"", s)
+			return nil, last, fmt.Errorf("SYNC_LOCAL_ANNOUNCE_TO must be an address and port, not \"%s\"", s)
 		}
 	}
 	if s, ok := v("SYNC_LOCAL"); ok {
@@ -127,7 +162,7 @@ func ConfigFromEnv() (*Config, error) {
 	}
 	mu, err := num("SYNC_MAX_UPLOAD_MB", 2048)
 	if err != nil {
-		return nil, err
+		return nil, last, err
 	}
 	c.MaxUpload = mu * 1024 * 1024
 	if quota > 0 {
@@ -141,7 +176,7 @@ func ConfigFromEnv() (*Config, error) {
 	c.BackupCopyDir, _ = v("SYNC_BACKUP_COPY_DIR")
 	keep, err := num("SYNC_BACKUP_KEEP", 7)
 	if err != nil {
-		return nil, err
+		return nil, last, err
 	}
 	c.BackupKeep = int(max(keep, 1))
 	if s, ok := v("SYNC_RELEASE_KEYS"); ok {
@@ -158,7 +193,8 @@ func ConfigFromEnv() (*Config, error) {
 	if s, ok := v("SYNC_UPDATE_URL"); ok {
 		c.UpdateURL = strings.TrimSpace(s)
 	}
-	return c, nil
+	c.Unknown = slices.Sorted(maps.Keys(left))
+	return c, last, nil
 }
 
 func isOn(s string) bool {
@@ -354,6 +390,9 @@ func (a *App) MaxUpload() uint64 { return a.Settings().MaxUpload() }
 // StartApp is for the server: puts a pending restore in place and clears unfinished uploads
 // first. Only `serve` may call this, never a command run beside a live server.
 func StartApp(config *Config) (*App, error) {
+	if len(config.Unknown) > 0 {
+		slog.Warn("this version doesn't know these settings in " + envFile + ": " + strings.Join(config.Unknown, ", "))
+	}
 	if err := ensureDir(config.Data); err != nil {
 		return nil, err
 	}
