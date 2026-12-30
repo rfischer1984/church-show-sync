@@ -26,6 +26,14 @@ jobs:
       - name: Use it as a church would
         shell: bash
         run: tools/say-why.sh pwsh tools/windows/try-installer.ps1 -Before dist/before.msi -Now dist/church-show-sync.msi
+      - name: Run the check for a real computer, in the PowerShell that Windows has
+        shell: powershell
+        run: |
+          cmd /c rmdir "$env:ProgramData\Church Show Sync"
+          Start-Process msiexec -ArgumentList '/i', "$pwd\dist\church-show-sync.msi", '/qn' -Wait
+          $out = Get-Content -Raw tools/windows/check-installed.ps1 | iex 6>&1 | Out-String
+          $out
+          Write-Host ('::notice title=Check::' + ($out -replace '%', '%25' -replace "`r?`n", '%0A'))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
