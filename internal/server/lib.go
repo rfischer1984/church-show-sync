@@ -47,6 +47,9 @@ type Config struct {
 	BackupKeep int
 	// BackupCopyDir is the Second Copy's folder. Empty: none.
 	BackupCopyDir string
+	// BackupCopyUser and BackupCopyPassword sign in to the computer that shares the Second Copy's
+	// folder (share_windows.go). In Docker, whoever mounts the folder does that.
+	BackupCopyUser, BackupCopyPassword string
 	// Public keys a release must be signed with (base64). Empty: not checked here (apps still
 	// check).
 	ReleaseKeys []string
@@ -176,6 +179,8 @@ func configFrom(data string, defaults *installed, file map[string]string) (_ *Co
 		c.BackupDir = s
 	}
 	c.BackupCopyDir, _ = v("SYNC_BACKUP_COPY_DIR")
+	c.BackupCopyUser, _ = v("SYNC_BACKUP_COPY_USER")
+	c.BackupCopyPassword, _ = v("SYNC_BACKUP_COPY_PASSWORD")
 	keep, err := num("SYNC_BACKUP_KEEP", 7)
 	if err != nil {
 		return nil, last, err

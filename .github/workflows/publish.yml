@@ -145,14 +145,22 @@ jobs:
           SYNC_VERSION: ${{ needs.plan.outputs.trial }}
         run: tools/try-compose.sh compose.yaml
 
+  # The Windows installer, built and tried on a clean computer.
+  windows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-installer.yml
+
   publish:
     if: github.event_name == 'release'
-    needs: [plan, build, try]
+    needs: [plan, build, try, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,6 +191,24 @@ jobs:
           if [ "$NEWEST" = true ]; then tags+=(-t "$IMAGE:latest"); fi
           docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
           [ "$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')" = "$DIGEST" ]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installer
+          path: dist
+      - name: Name the installer
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: mv dist/church-show-sync.msi "dist/Church-Show-Sync-$VERSION-windows.msi"
+      - name: Record that GitHub built the installer from this code
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.msi
+      - name: Add the installer
+        # GitHub shows its SHA-256 beside it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/*.msi --clobber --repo "$GITHUB_REPOSITORY"
       - name: Say that it's ready
         # Servers tell their admins about a version once its release has this file.
         env:

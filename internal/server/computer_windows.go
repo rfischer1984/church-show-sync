@@ -169,7 +169,7 @@ func connectedNetworks() (public, others int, err error) {
 func aboutFolder(folder string) string {
 	drive := filepath.VolumeName(folder)
 	if strings.HasPrefix(drive, `\\`) {
-		return ` The server opens network folders as this computer, not as you, so the folder's own computer has to let this one in.`
+		return ` The server opens network folders as this computer, not as you, so the folder's own computer has to let this one in. If it needs a name and password, put them in server.env as SYNC_BACKUP_COPY_USER and SYNC_BACKUP_COPY_PASSWORD, and restart the server.`
 	}
 	root, err := windows.UTF16PtrFromString(drive + `\`)
 	if err != nil || len(drive) != 2 || windows.GetDriveType(root) != windows.DRIVE_NO_ROOT_DIR {

@@ -135,6 +135,15 @@ func checkSecondFolder(cfg *Config, folder string) error {
 		return errors.New("Type the folder's full path, such as " + exampleFolder + ".")
 	}
 	info, err := os.Stat(folder)
+	if err != nil {
+		tried, signInErr := signInToShare(cfg, folder)
+		if signInErr != nil {
+			return signInErr
+		}
+		if tried {
+			info, err = os.Stat(folder)
+		}
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return errors.New("There's no folder at " + folder + ". The server doesn't make it. If it's on a drive, connect the drive." + aboutFolder(folder))

@@ -94,6 +94,24 @@ try {
     Check ($p.ExitCode -eq 0) 'the other person could not run anything'
     Remove-LocalUser $other
 
+    Say 'A Second Copy in a shared folder that needs a name and password'
+    $share = Join-Path $env:SystemDrive 'try-share'; New-Item -ItemType Directory $share | Out-Null
+    $keeper = "keep$(Get-Random -Maximum 99999)"; $keeperPassword = "Aa1!$([guid]::NewGuid())"
+    New-LocalUser $keeper -Password (ConvertTo-SecureString $keeperPassword -AsPlainText -Force) | Out-Null
+    icacls $share /inheritance:r /grant "${keeper}:(OI)(CI)F" '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    New-SmbShare -Name try-share -Path $share -FullAccess $keeper | Out-Null
+    $folder = "\\$env:COMPUTERNAME\try-share"
+    $copyTo = @{ Uri = "$site/v1/admin/second-copy"; Method = 'Put'; ContentType = 'application/json'; Body = (@{ folder = $folder } | ConvertTo-Json); SkipHttpErrorCheck = $true }
+    $r = Invoke-WebRequest @copyTo -Headers @{ Authorization = "Bearer $(SignIn)" }
+    Check ($r.StatusCode -eq 400 -and $r.Content -like '*SYNC_BACKUP_COPY_USER*') "without the password: $($r.StatusCode) $($r.Content)"
+    "SYNC_BACKUP_COPY_USER=$env:COMPUTERNAME\$keeper`nSYNC_BACKUP_COPY_PASSWORD=$keeperPassword" | Set-Content "$data\server.env" -Encoding utf8NoBOM
+    Restart-Service ChurchShowSync; Get-Running | Out-Null
+    $r = Invoke-WebRequest @copyTo -Headers @{ Authorization = "Bearer $(SignIn)" }
+    Check ($r.StatusCode -eq 200) "with the password: $($r.StatusCode) $($r.Content)"
+    Post '/v1/admin/backups' @{} (SignIn) | Out-Null
+    foreach ($i in 1..40) { if (Get-ChildItem $share -Filter *.sqlite) { break }; Start-Sleep -Milliseconds 500 }
+    Check (Get-ChildItem $share -Filter *.sqlite) 'no backup arrived in the shared folder'
+
     Say 'Updating, with rights that somebody changed'
     icacls "$data\sync.sqlite" /grant '*S-1-1-0:R' | Out-Null
     Msi '/i' $Now
