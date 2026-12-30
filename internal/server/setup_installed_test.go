@@ -212,7 +212,7 @@ func TestAboutTheComputerIsForAdmins(t *testing.T) {
 		t.Fatalf("%d %v", status, got)
 	}
 	for _, note := range []string{"sleeps", "public_network"} {
-		if _, ok := got[note].(bool); !ok || len(got) != 3 {
+		if _, ok := got[note].(bool); !ok || len(got) != 4 || got["name"] == "" {
 			t.Fatalf("%v", got)
 		}
 	}

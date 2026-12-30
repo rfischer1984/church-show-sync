@@ -25,7 +25,7 @@ Use this if you don't know Docker. You need a computer with 64-bit Windows 10 or
 1. On the [releases page](https://github.com/rfischer1984/church-show-sync/releases), open the newest version and download the file that ends in `-windows.msi`.
 2. Open it and choose **Install**. Windows asks for an administrator. The installer isn't signed yet, so Windows may first say that it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**. A computer with Smart App Control turned on doesn't offer that and can't install it.
 3. Choose **Finish**. Windows asks for an administrator once more, because only an administrator may see the Setup Code. Your browser then opens the setup page with the code filled in. Give the server your church's name and make your admin account.
-4. On another computer on the same network, open Settings in Church Show, choose **Account**, then **Add Server…**, and pick your server. Compare the Server Code with the one on the admin page, choose **The Codes Match**, and sign in.
+4. On another computer on the same network, open Settings in Church Show, choose **Account**, then **Add Server…**, and pick your server. If Church Show is signed in to another server, sign out there first. Compare the Server Code with the one on the admin page, choose **The Codes Match**, and sign in.
 5. Add an account for each person under Users.
 
 The server runs in the background and starts with the computer, before anyone signs in. **Church Show Sync** in the Start menu opens the admin page, which opens only on that computer.

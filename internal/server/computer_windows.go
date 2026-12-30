@@ -79,13 +79,14 @@ var (
 )
 
 const (
-	comRelease         = 2
-	managerGetNetworks = 7
-	networksNext       = 8
-	networkGetCategory = 18
+	comRelease                   = 2
+	managerGetNetworkConnections = 9
+	connectionsNext              = 8
+	connectionGetNetwork         = 7
+	connectionGetAdapterID       = 12
+	networkGetCategory           = 18
 
-	networkConnected = 1 // NLM_ENUM_NETWORK_CONNECTED
-	categoryPublic   = 0 // NLM_NETWORK_CATEGORY_PUBLIC
+	categoryPublic = 0 // NLM_NETWORK_CATEGORY_PUBLIC
 )
 
 type comObject struct{ functions *[32]uintptr }
@@ -96,13 +97,11 @@ func (o *comObject) call(function int, args ...uintptr) uintptr {
 	return r
 }
 
-// onlyPublicNetworks: this computer is on a network, all of them are public, and Windows's firewall
-// guards those. The installer's firewall rule is for private and domain networks. With one of each,
-// it depends on which the other computers use, so the answer is no. Programs that make virtual
-// computers often add a public network that has nothing to do with the church's.
+// onlyPublicNetworks: Windows's firewall keeps other computers on the church's network out. The
+// installer's firewall rules are for private and domain networks.
 func onlyPublicNetworks() (bool, error) {
-	public, others, err := connectedNetworks()
-	if err != nil || public == 0 || others > 0 {
+	networks, err := ownNetworks()
+	if err != nil || !othersKeptOut(networks) {
 		return false, err
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile`, registry.QUERY_VALUE)
@@ -117,48 +116,98 @@ func onlyPublicNetworks() (bool, error) {
 	return on != 0, nil
 }
 
-func connectedNetworks() (public, others int, err error) {
+// ownNetworks is the networks on which this computer has an address that other computers use.
+func ownNetworks() ([]ownNetwork, error) {
+	public, err := publicAdapters()
+	if err != nil {
+		return nil, err
+	}
+	size := uint32(16 << 10)
+	var b []byte
+	for range 5 {
+		b = make([]byte, size)
+		err = windows.GetAdaptersAddresses(windows.AF_INET, windows.GAA_FLAG_INCLUDE_GATEWAYS, 0, (*windows.IpAdapterAddresses)(unsafe.Pointer(&b[0])), &size)
+		if !errors.Is(err, windows.ERROR_BUFFER_OVERFLOW) {
+			break
+		}
+	}
+	if errors.Is(err, windows.ERROR_NO_DATA) {
+		return nil, nil // no network at all
+	}
+	if err != nil {
+		return nil, fmt.Errorf("GetAdaptersAddresses: %w", err)
+	}
+	var found []ownNetwork
+	for a := (*windows.IpAdapterAddresses)(unsafe.Pointer(&b[0])); a != nil; a = a.Next {
+		isPublic, known := public[strings.ToUpper(windows.BytePtrToString(a.AdapterName))]
+		if a.OperStatus != windows.IfOperStatusUp || !known {
+			continue
+		}
+		for u := a.FirstUnicastAddress; u != nil; u = u.Next {
+			if ip := u.Address.IP(); ip != nil && ip.IsPrivate() {
+				found = append(found, ownNetwork{router: a.FirstGatewayAddress != nil, public: isPublic})
+				break
+			}
+		}
+	}
+	return found, nil
+}
+
+// publicAdapters is each connected adapter, by its ID, and whether its network is a public one.
+func publicAdapters() (map[string]bool, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// S_FALSE means that it was ready already, and it has to be ended all the same.
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && !errors.Is(err, syscall.Errno(1)) {
-		return 0, 0, fmt.Errorf("CoInitializeEx: %w", err)
+		return nil, fmt.Errorf("CoInitializeEx: %w", err)
 	}
 	defer windows.CoUninitialize()
-	var manager, networks *comObject
+	var manager, connections *comObject
 	const anyServer = 0x17 // CLSCTX_ALL
 	if status, _, err := call(coCreateInstance, uintptr(unsafe.Pointer(&networkListManager)), 0, anyServer,
 		uintptr(unsafe.Pointer(&iNetworkListManager)), uintptr(unsafe.Pointer(&manager))); err != nil || status != 0 {
-		return 0, 0, failed("CoCreateInstance", status, err)
+		return nil, failed("CoCreateInstance", status, err)
 	}
 	defer manager.call(comRelease)
-	if status := manager.call(managerGetNetworks, networkConnected, uintptr(unsafe.Pointer(&networks))); status != 0 {
-		return 0, 0, failed("GetNetworks", status, nil)
+	if status := manager.call(managerGetNetworkConnections, uintptr(unsafe.Pointer(&connections))); status != 0 {
+		return nil, failed("GetNetworkConnections", status, nil)
 	}
-	defer networks.call(comRelease)
-	for range 100 {
-		var network *comObject
+	defer connections.call(comRelease)
+	found := map[string]bool{}
+	for range 200 {
+		var connection *comObject
 		var got uint32
-		status := networks.call(networksNext, 1, uintptr(unsafe.Pointer(&network)), uintptr(unsafe.Pointer(&got)))
+		status := connections.call(connectionsNext, 1, uintptr(unsafe.Pointer(&connection)), uintptr(unsafe.Pointer(&got)))
 		if status == 1 || status == 0 && got == 0 { // S_FALSE: no more
-			return public, others, nil
+			return found, nil
 		}
 		if status != 0 {
-			return 0, 0, failed("IEnumNetworks.Next", status, nil)
+			return nil, failed("IEnumNetworkConnections.Next", status, nil)
 		}
-		var category uint32
-		status = network.call(networkGetCategory, uintptr(unsafe.Pointer(&category)))
-		network.call(comRelease)
-		if status != 0 {
-			return 0, 0, failed("GetCategory", status, nil)
+		adapter, public, err := adapterOf(connection)
+		connection.call(comRelease)
+		if err != nil {
+			return nil, err
 		}
-		if category == categoryPublic {
-			public++
-		} else {
-			others++
-		}
+		found[strings.ToUpper(adapter.String())] = public
 	}
-	return 0, 0, errors.New("the list of networks doesn't end")
+	return nil, errors.New("the list of networks doesn't end")
+}
+
+func adapterOf(connection *comObject) (adapter windows.GUID, public bool, err error) {
+	if status := connection.call(connectionGetAdapterID, uintptr(unsafe.Pointer(&adapter))); status != 0 {
+		return adapter, false, failed("GetAdapterId", status, nil)
+	}
+	var network *comObject
+	if status := connection.call(connectionGetNetwork, uintptr(unsafe.Pointer(&network))); status != 0 {
+		return adapter, false, failed("GetNetwork", status, nil)
+	}
+	defer network.call(comRelease)
+	var category uint32
+	if status := network.call(networkGetCategory, uintptr(unsafe.Pointer(&category))); status != 0 {
+		return adapter, false, failed("GetCategory", status, nil)
+	}
+	return adapter, category == categoryPublic, nil
 }
 
 // ------------------------------------------------------------------ folders

@@ -26,6 +26,8 @@ export interface SetupNeeded {
 
 export interface ComputerInfo {
   installed: boolean;
+  /** What Church Show calls the server. Empty with Docker. */
+  name: string;
   sleeps: boolean;
   public_network: boolean;
 }
