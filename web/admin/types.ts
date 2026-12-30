@@ -20,6 +20,14 @@ export interface Login {
 
 export interface SetupNeeded {
   needed: boolean;
+  /** What an installed server is called until it gets a name. With Docker it isn't there. */
+  server_name?: string;
+}
+
+export interface ComputerInfo {
+  installed: boolean;
+  sleeps: boolean;
+  public_network: boolean;
 }
 
 export interface Health {

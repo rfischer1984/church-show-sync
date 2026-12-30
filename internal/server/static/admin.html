@@ -76,7 +76,10 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .signin-card { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line-strong); border-radius: 16px; padding: 32px 28px; }
 .signin-card .logo { margin-bottom: 24px; }
 .signin-card h1 { font-size: 28px; }
-.signin-card .notice { margin: 18px 0; }
+.signin-card .notice, .signin-card .warning { margin: 18px 0; }
+.signin-card .server-code { font-size: clamp(22px, 6.4vw, 32px); }
+.signin-card .who + .who { margin-top: 10px; }
+.steps { margin: 16px 0; padding-left: 24px; display: grid; gap: 10px; overflow-wrap: anywhere; }
 
 /* Sidebar */
 .logo { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 22px; letter-spacing: -.02em; }
@@ -105,6 +108,10 @@ label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .warning { border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--err) 10%, var(--card)); padding: 12px 16px; overflow-wrap: anywhere; }
 .warning .row { color: var(--err); }
 .warning p + p { margin-top: 4px; }
+.flags { display: grid; gap: 26px; }
+.flags:empty { display: none; }
+.signin-card .flags { gap: 12px; margin: 18px 0; }
+.signin-card .flags .warning { margin: 0; }
 .card > .warning, .card > .notice { margin: 10px 0; }
 
 /* News that needs no hurry */
@@ -433,11 +440,17 @@ dialog p { margin: 6px 0; }
     <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
     <h1 id="setup-title">Set up this server</h1>
     <p class="who">This server has no accounts yet. Make the first admin account to start using it.</p>
-    <div class="notice">
+    <div class="notice" data-with="docker">
       <p class="row"><svg data-icon="alert"></svg><b>Expected your church's data here?</b></p>
       <p>Stop and check your setup. Docker starts an empty server when the setup file is moved to a folder with another name. Move it back, or give the folder its old name, then start the server again.</p>
     </div>
+    <p class="who" data-with="installed" hidden>Did this computer already have your church's server? Stop here. Its data folder was moved or removed. Put it back, or restore a backup, then restart the computer.</p>
     <form id="setup-form">
+      <div data-with="installed" hidden>
+        <label for="setup-server">Your church's name</label>
+        <input id="setup-server" type="text" autocomplete="organization" maxlength="100" aria-describedby="setup-server-help">
+        <small class="help" id="setup-server-help">Church Show lists this server by this name. Anyone on your network can see it. It's the computer's name until you change it.</small>
+      </div>
       <label for="setup-name">Your name</label>
       <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
       <label for="setup-email">Email</label>
@@ -449,10 +462,36 @@ dialog p { margin: 6px 0; }
       <input id="setup-repeat" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
       <label for="setup-code">Setup Code</label>
       <input class="secret" id="setup-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="setup-code-help">
-      <small class="help" id="setup-code-help">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</small>
+      <small class="help" id="setup-code-help"><span data-with="docker">It's in the server's log, and it changes each time the server starts. With Docker, open the log of the <code>sync</code> container, or run <code>docker compose logs sync</code>.</span><span data-with="installed" hidden>To have it filled in, open Church Show Sync from the Start menu on the server's computer. The code changes each time the server starts.</span></small>
       <button class="primary wide" type="submit" id="setup-btn">Create Admin Account</button>
     </form>
     <div class="msg err" id="setup-msg" role="alert"></div>
+  </section>
+</main>
+
+<main class="signin" id="next" hidden>
+  <section class="signin-card" aria-labelledby="next-title">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span>Church Show Sync</div>
+    <h1 id="next-title" tabindex="-1">Your server is ready</h1>
+    <div class="flags" id="next-computer"></div>
+    <div id="next-steps">
+      <p class="who">Now connect your other computers. They need Church Show 0.91.0 or newer, and the same network as this one.</p>
+      <ol class="steps">
+        <li>Open Church Show on another computer.</li>
+        <li>In its Settings, choose <b>Add Server</b>.</li>
+        <li>Pick <b id="next-name"></b> from the list.</li>
+        <li>Church Show shows a Server Code. Go on only if it's this one:
+          <p class="server-code" id="next-code" role="img"></p></li>
+        <li>Sign in with the account you just made.</li>
+      </ol>
+      <p class="who">The code is also under Settings here. You can make accounts for other people under Users.</p>
+    </div>
+    <div class="warning" id="next-problem" hidden>
+      <p class="row"><svg data-icon="alert"></svg><b>Other computers can't connect yet</b></p>
+      <p id="next-problem-text"></p>
+      <p>The server keeps trying. Look under Settings, Local Connections, to see when it works.</p>
+    </div>
+    <button class="primary wide" type="button" id="next-btn">Open the Admin Page</button>
   </section>
 </main>
 
@@ -520,6 +559,7 @@ dialog p { margin: 6px 0; }
         <p class="row"><svg data-icon="download"></svg><b>A newer server version is out</b></p>
         <div id="version-flag-text"></div>
       </div>
+      <div class="flags" id="computer-flags"></div>
       <section class="banner" aria-labelledby="server-address">
         <svg class="scene" aria-hidden="true" viewBox="0 0 1000 212" preserveAspectRatio="none"><defs>
 <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#203460"/><stop offset=".55" stop-color="#a3bcff"/><stop offset="1" stop-color="#445888"/></linearGradient>
@@ -1857,6 +1897,38 @@ function fileTroubles(info) {
     return out;
 }
 
+// ---- web/admin/computer.ts
+// What an admin should know about the computer that an installed server runs on. With Docker the
+// server says nothing, and nothing is shown.
+function computerWarning(title, ...text) {
+    return h('div', { className: 'warning', attrs: { role: 'status' } }, h('p', { className: 'row' }, icon('alert'), h('b', { text: title })), ...text.map(words => h('p', { text: words })));
+}
+function computerWarnings(info) {
+    const found = [];
+    if (info.public_network) {
+        found.push(computerWarning('Windows keeps other computers out', 'The network is set to Public in Windows on this server\'s computer, so Church Show on other computers can\'t connect here. If it\'s your church\'s own network, change it to Private on that computer.', 'Windows 11: open Settings, Network & internet. Choose Ethernet, or Wi-Fi and then your network\'s properties. Choose Private network.', 'Windows 10: open Settings, Network & Internet, Status. Choose Properties under your network, then Private.'));
+    }
+    if (info.sleeps) {
+        found.push(computerWarning('This server\'s computer goes to sleep', 'Other computers can\'t sync while it sleeps. Change that on the server\'s computer.', 'Windows 11: open Settings, System, Power. Under the sleep settings, choose Never for when it\'s plugged in.', 'Windows 10: open Settings, System, Power & sleep. Under Sleep, choose Never for when it\'s plugged in.'));
+    }
+    return found;
+}
+/** Fills `box` with the warnings, if there are any. */
+async function showComputer(box, current = () => true) {
+    const info = await api('GET', '/v1/admin/computer');
+    if (current())
+        $(box).replaceChildren(...computerWarnings(info));
+}
+/** Says how to write the Second Copy's folder on an installed server. The page has Docker's words. */
+async function showFolderHelp(current) {
+    const info = await api('GET', '/v1/admin/computer');
+    if (current() && info.installed)
+        $('copy-folder-help').textContent = 'Type its full path, such as E:\\Church Show Sync. The folder must be there already. For a folder on the network, type \\\\server\\share\\folder. The server can\'t see drive letters that a person set up for a network folder.';
+}
+function resetComputer() {
+    $('computer-flags').replaceChildren();
+}
+
 // ---- web/admin/disk-space.ts
 // The warning that a disk is too full for the next backup: on the Dashboard and in the Backups card.
 function spaceWords(place, low) {
@@ -1996,6 +2068,7 @@ function showDashboard() {
     void load(dashSay, loadBackupWarning);
     void load(dashSay, loadEmailWarning);
     void load(dashSay, loadServerVersion);
+    void load(dashSay, current => showComputer('computer-flags', current));
     void loadReleases();
 }
 function resetDashboard() {
@@ -2007,6 +2080,7 @@ function resetDashboard() {
     $('email-flag').hidden = true;
     resetSpace();
     resetServerVersion();
+    resetComputer();
     dashSay('');
 }
 
@@ -3508,6 +3582,7 @@ function showSettings(path) {
         c.say('');
     showEmail();
     showLocal();
+    void load(storageCard.say, showFolderHelp);
     const still = settingsRequests.next();
     void load(storageCard.say, async (current) => {
         const page = await api('GET', settingsUrl);
@@ -3662,14 +3737,38 @@ $('password-form').addEventListener('submit', async (event) => {
 
 // ---- web/admin/setup.ts
 // Making the first admin, shown instead of sign-in while the server has no accounts.
+/**
+ * The Setup Code, when the server's own computer opened this page from the Start menu. Browsers don't
+ * send this part of an address anywhere. It's taken out of the address and the history right away.
+ */
+const CODE_START = '#setup=';
+let codeFromAddress = '';
+if (location.hash.startsWith(CODE_START)) {
+    codeFromAddress = location.hash.slice(CODE_START.length);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!/^[A-Za-z0-9-]{12,20}$/.test(codeFromAddress))
+        codeFromAddress = '';
+}
+/** An installed server gets its name here. With Docker that's in Settings. */
+let namesServer = false;
 /** Shows the setup form when the server has no accounts. False when it has, or didn't answer. */
 async function showSetupIfNeeded() {
+    let setup;
     try {
-        if (!(await api('GET', '/v1/setup')).needed)
-            return false;
+        setup = await api('GET', '/v1/setup');
     }
     catch {
         return false;
+    }
+    if (!setup.needed)
+        return false;
+    namesServer = setup.server_name !== undefined;
+    for (const box of $('setup').querySelectorAll('[data-with]'))
+        box.hidden = (box.dataset.with === 'installed') !== namesServer;
+    $('setup-server').value = setup.server_name ?? '';
+    if (codeFromAddress) {
+        $('setup-code').value = codeFromAddress;
+        $('setup-code-help').textContent = 'Filled in for you.';
     }
     document.title = 'Set Up · Church Show Sync';
     $('signin').hidden = true;
@@ -3678,8 +3777,28 @@ async function showSetupIfNeeded() {
 }
 function hideSetup() {
     $('setup').hidden = true;
+    $('next').hidden = true;
     $('setup-form').reset();
     $('setup-msg').textContent = '';
+}
+/** Tells the first admin of an installed server how other computers find it. */
+async function showNextSteps(done) {
+    const local = await api('GET', '/v1/admin/local');
+    if (!local.on)
+        return done();
+    document.title = 'Next Steps · Church Show Sync';
+    $('next-steps').hidden = !!local.problem;
+    $('next-problem').hidden = !local.problem;
+    $('next-problem-text').textContent = local.problem;
+    $('next-name').textContent = local.name;
+    const code = local.server_code ?? '';
+    $('next-code').textContent = code;
+    $('next-code').setAttribute('aria-label', 'Server Code: ' + code.split('-').map(part => [...part].join(' ')).join(', '));
+    hideSetup();
+    $('next').hidden = false;
+    $('next-title').focus();
+    $('next-btn').onclick = () => void done();
+    await showComputer('next-computer').catch(() => { });
 }
 /** `done` runs once the new admin is signed in, `closed` when someone else made an account first. */
 function setUpSetup(done, closed) {
@@ -3703,9 +3822,14 @@ function setUpSetup(done, closed) {
                 email: $('setup-email').value,
                 password: password.value,
                 code: code.value,
+                ...namesServer ? { server_name: $('setup-server').value } : {},
             });
+            codeFromAddress = '';
             keepToken(result.token);
-            await done();
+            if (namesServer)
+                await showNextSteps(done).catch(done);
+            else
+                await done();
         }
         catch (e) {
             if (e instanceof ApiError && e.status === 409) {
