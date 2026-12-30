@@ -197,3 +197,26 @@ func TestSetupNamesAnInstalledServer(t *testing.T) {
 		t.Fatalf("%v", v)
 	}
 }
+
+func TestAboutTheComputerIsForAdmins(t *testing.T) {
+	s := newInstalled(t)
+	s.start()
+	const about = "/v1/admin/computer"
+	if status, _ := s.ask("GET", about, "", nil); status != http.StatusUnauthorized {
+		t.Fatal(status)
+	}
+	_, v := s.firstAdmin(s.code())
+	status, got := s.ask("GET", about, v["token"].(string), nil)
+	if status != http.StatusOK || got["installed"] != true {
+		t.Fatalf("%d %v", status, got)
+	}
+	for _, note := range []string{"sleeps", "public_network"} {
+		if _, ok := got[note].(bool); !ok || len(got) != 3 {
+			t.Fatalf("%v", got)
+		}
+	}
+	s.a.Config.Installed = false // as in Docker
+	if _, got := s.ask("GET", about, v["token"].(string), nil); got["installed"] != false || got["sleeps"] != false || got["public_network"] != false {
+		t.Fatalf("%v", got)
+	}
+}
