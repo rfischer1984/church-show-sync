@@ -161,7 +161,7 @@ func (s *windowsService) anotherPerson(t *testing.T, see *screen, codeFile strin
 	if underWine() {
 		t.Skip("Wine has no other people")
 	}
-	const name, password = "csstest", "Kq7-window-Lamp-42"
+	const name, password = "csstest", "Kq7-win-Lamp42"
 	if out, err := exec.Command("net", "user", name, password, "/add").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

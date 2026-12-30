@@ -115,13 +115,10 @@
         </Control>
       </Dialog>
 
+      <!-- The other dialogs say themselves when they come. -->
       <InstallUISequence>
-        <Show Dialog="PrepareDlg" After="AppSearch" />
         <Show Dialog="StartDlg" Before="ProgressDlg" Condition="NOT REMOVE" />
-        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
         <Show Dialog="DoneDlg" OnExit="success" />
-        <Show Dialog="UserExit" OnExit="cancel" />
-        <Show Dialog="FatalError" OnExit="error" />
       </InstallUISequence>
     </UI>
     <UIRef Id="WixUI_Common" />
