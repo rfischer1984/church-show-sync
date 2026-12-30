@@ -74,8 +74,7 @@ function showLocalState(info: LocalInfo): void {
   const facts = [fact('Status', state)];
   if (code) {
     const addresses: Node[] = info.addresses.map(address => h('div', { text: address }));
-    addresses.push(h('small', { text: info.address_from_setup ? 'From the server\'s setup file (SYNC_LOCAL_ADDRESS).'
-      : 'If the server runs in Docker, set SYNC_LOCAL_ADDRESS in its setup file to that computer\'s own address.' }));
+    addresses.push(h('small', { text: info.address_from_setup ? 'From the server\'s setup file (SYNC_LOCAL_ADDRESS).' : '' }));
     if (!info.addresses.length) addresses.unshift(h('div', { text: 'None. The server isn\'t on a network.' }));
     facts.push(fact('Local address', ...addresses));
   }

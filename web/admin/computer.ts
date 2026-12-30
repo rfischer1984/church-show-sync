@@ -27,16 +27,30 @@ function computerWarnings(info: ComputerInfo): HTMLDivElement[] {
   return found;
 }
 
-/** Fills `box` with the warnings, if there are any. */
-export async function showComputer(box: string, current: () => boolean = () => true): Promise<void> {
-  const info = await api<ComputerInfo>('GET', '/v1/admin/computer');
-  if (current()) $(box).replaceChildren(...computerWarnings(info));
+/** Shows what's for an installed server in `box`, or what's for Docker. */
+export function showFor(box: HTMLElement, installed: boolean): void {
+  for (const part of box.querySelectorAll<HTMLElement>('[data-with]')) part.hidden = (part.dataset.with === 'installed') !== installed;
 }
 
-/** Says how to write the Second Copy's folder on an installed server. The page has Docker's words. */
-export async function showFolderHelp(current: () => boolean): Promise<void> {
+/** Fills `box` with the warnings, if there are any. */
+export async function showComputer(box: string, current: () => boolean = () => true): Promise<ComputerInfo> {
   const info = await api<ComputerInfo>('GET', '/v1/admin/computer');
-  if (current() && info.installed) $('copy-folder-help').textContent = 'Type its full path, such as E:\\Church Show Sync. The folder must be there already. For a folder on the network, type \\\\server\\share\\folder. The server can\'t see drive letters that a person set up for a network folder.';
+  if (current()) $(box).replaceChildren(...computerWarnings(info));
+  return info;
+}
+
+/** The Dashboard of an installed server has its name, and nothing about publishing Church Show. */
+export async function showComputerOnDashboard(current: () => boolean): Promise<void> {
+  const info = await showComputer('computer-flags', current);
+  if (!current() || !info.installed) return;
+  $('server-address').textContent = info.name;
+  showFor($('page-dashboard'), true);
+}
+
+/** Settings has other words for an installed server than for Docker. */
+export async function showSettingsFor(current: () => boolean): Promise<void> {
+  const info = await api<ComputerInfo>('GET', '/v1/admin/computer');
+  if (current()) showFor($('page-settings'), info.installed);
 }
 
 export function resetComputer(): void {

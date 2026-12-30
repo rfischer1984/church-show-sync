@@ -2,7 +2,7 @@
 
 import { $ } from './dom.js';
 import { api, ApiError, errorText, keepToken } from './api.js';
-import { showComputer } from './computer.js';
+import { showComputer, showFor } from './computer.js';
 import type { LocalInfo, Login, SetupNeeded } from './types.js';
 
 /**
@@ -30,8 +30,8 @@ export async function showSetupIfNeeded(): Promise<boolean> {
   }
   if (!setup.needed) return false;
   namesServer = setup.server_name !== undefined;
-  for (const box of $('setup').querySelectorAll<HTMLElement>('[data-with]')) box.hidden = (box.dataset.with === 'installed') !== namesServer;
-  $<HTMLInputElement>('setup-server').value = setup.server_name ?? '';
+  showFor($('setup'), namesServer);
+  $<HTMLInputElement>('setup-server').required = namesServer;
   if (codeFromAddress) {
     $<HTMLInputElement>('setup-code').value = codeFromAddress;
     $('setup-code-help').textContent = 'Filled in for you.';

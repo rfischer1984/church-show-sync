@@ -5,7 +5,7 @@ import { api, load, type Current } from './api.js';
 import { count, isOnline } from './format.js';
 import { loadReleases, onReleases } from './releases.js';
 import { failingWords, failureReason, fileTroubles, lastGood } from './backup-status.js';
-import { resetComputer, showComputer } from './computer.js';
+import { resetComputer, showComputerOnDashboard } from './computer.js';
 import { resetSpace, showSpaceOnDashboard } from './disk-space.js';
 import { resetServerVersion, showVersionOnDashboard } from './server-version.js';
 import type { Account, AdminDevices, BackupsInfo, EmailInfo, Health, ServerVersionInfo, Teams } from './types.js';
@@ -28,7 +28,6 @@ export async function loadHealth(): Promise<void> {
   status.classList.toggle('green', online);
   status.classList.toggle('red', !online);
   status.textContent = online ? 'Online' : 'Can\'t reach the server';
-  $('server-address').textContent = location.host;
   for (const box of document.querySelectorAll<HTMLElement>('[data-version]')) {
     box.textContent = version && 'Version ' + version;
   }
@@ -48,9 +47,11 @@ async function loadCounts(current: Current): Promise<void> {
   if (!current()) return;
   const off = accounts.filter(account => account.disabled).length;
   const admins = accounts.filter(account => account.admin && !account.disabled).length;
-  const online = devices.devices.filter(device => isOnline(device.last_seen)).length;
+  // The admin page signs in too, and isn't a computer with Church Show.
+  const computers = devices.devices.filter(device => device.app !== 'suite-admin');
+  const online = computers.filter(device => isOnline(device.last_seen)).length;
   stat('accounts', String(accounts.length), count(admins, 'admin', 'admins') + (off ? ' · ' + off + ' turned off' : ''));
-  stat('online', String(online), 'of ' + count(devices.devices.length, 'signed-in computer', 'signed-in computers'));
+  stat('online', String(online), 'of ' + count(computers.length, 'signed-in computer', 'signed-in computers'));
   stat('teams', String(teams.teams.length), '');
 }
 
@@ -88,12 +89,13 @@ onReleases(list => {
 });
 
 export function showDashboard(): void {
+  $('server-address').textContent ||= location.host;
   void loadHealth();
   void load(dashSay, loadCounts);
   void load(dashSay, loadBackupWarning);
   void load(dashSay, loadEmailWarning);
   void load(dashSay, loadServerVersion);
-  void load(dashSay, current => showComputer('computer-flags', current));
+  void load(dashSay, showComputerOnDashboard);
   void loadReleases();
 }
 
@@ -106,5 +108,6 @@ export function resetDashboard(): void {
   resetSpace();
   resetServerVersion();
   resetComputer();
+  $('server-address').textContent = '';
   dashSay('');
 }

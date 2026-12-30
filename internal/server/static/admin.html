@@ -449,7 +449,7 @@ dialog p { margin: 6px 0; }
       <div data-with="installed" hidden>
         <label for="setup-server">Your church's name</label>
         <input id="setup-server" type="text" autocomplete="organization" maxlength="100" aria-describedby="setup-server-help">
-        <small class="help" id="setup-server-help">Church Show lists this server by this name. Anyone on your network can see it. It's the computer's name until you change it.</small>
+        <small class="help" id="setup-server-help">Church Show lists this server by this name. Anyone on your network can see it.</small>
       </div>
       <label for="setup-name">Your name</label>
       <input id="setup-name" type="text" autocomplete="name" maxlength="80" required>
@@ -478,7 +478,7 @@ dialog p { margin: 6px 0; }
       <p class="who">Now connect your other computers. They need Church Show 0.91.0 or newer, and the same network as this one.</p>
       <ol class="steps">
         <li>Open Church Show on another computer.</li>
-        <li>Open its Settings, then <b>Account</b>, and choose <b>Add Server…</b></li>
+        <li>Open its Settings, then <b>Account</b>, and choose <b>Add Server…</b> If Church Show is signed in to another server, it has no such button until you sign out there.</li>
         <li>Pick <b id="next-name"></b> from the list.</li>
         <li>Church Show shows a Server Code. Go on only if it's this one:
           <p class="server-code" id="next-code" role="img"></p></li>
@@ -571,7 +571,7 @@ dialog p { margin: 6px 0; }
         <p class="row dot" id="server-status">Checking…</p>
         <p class="banner-version" data-version></p>
       </section>
-      <div class="duo">
+      <div class="duo" data-with="docker">
         <section aria-labelledby="dash-latest-title">
           <h2 id="dash-latest-title">Download the latest</h2>
           <article class="latest-card" data-latest><p class="empty">Loading…</p></article>
@@ -939,7 +939,8 @@ dialog p { margin: 6px 0; }
         </fieldset>
         <div id="troubled-files"></div>
         <div class="msg" id="backup-msg" role="status"></div>
-        <p class="muted">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <p class="muted" data-with="docker">To restore a backup, run <code>suite-sync restore &lt;backup file&gt;</code> on the server, then restart it.</p>
+        <p class="muted" data-with="installed" hidden>To restore a backup, follow <a href="https://github.com/rfischer1984/church-show-sync#restore-a-backup-or-move-from-docker-on-windows" target="_blank" rel="noopener">the steps for Windows</a>.</p>
         <div id="safety-copies" hidden>
           <h3>Safety Copies</h3>
           <p class="muted">Before a different server version first uses the database, the server copies it. The newest two are kept. They restore with the same command, and hold no uploaded files because those are already in place.</p>
@@ -965,7 +966,7 @@ dialog p { margin: 6px 0; }
           <div class="setting">
             <label for="copy-folder">Folder on the server</label>
             <input id="copy-folder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="copy-folder-help copy-source">
-            <small class="help" id="copy-folder-help">Type its full path. The folder must be there already. With Docker, use the path inside the container.</small>
+            <small class="help" id="copy-folder-help">Type its full path. <span data-with="installed" hidden>For example: E:\Church Show Sync. </span>The folder must be there already. <span data-with="docker">With Docker, use the path inside the container.</span><span data-with="installed" hidden>For a folder on the network, type \\server\share\folder. The server can't see drive letters that a person set up for a network folder.</span></small>
             <div class="source" id="copy-source"></div>
           </div>
           <div class="setting-row">
@@ -1039,7 +1040,7 @@ dialog p { margin: 6px 0; }
           </div>
           <div class="setting">
             <label class="check"><input id="local-announce" type="checkbox" aria-describedby="local-announce-help"> Announce this server on the network</label>
-            <small class="help" id="local-announce-help">Church Show then lists the server by its name. Anyone on the network can see the name. The announcement doesn't leave a Docker container and doesn't reach other networks. In those cases, people type the server's local address.</small>
+            <small class="help" id="local-announce-help">Church Show then lists the server by its name. Anyone on the network can see the name. <span data-with="docker">The announcement doesn't leave a Docker container and doesn't reach other networks. In those cases,</span><span data-with="installed" hidden>The announcement doesn't reach other networks. There,</span> people type the server's local address.</small>
           </div>
           <div class="setting narrow">
             <label for="local-name">Server's name</label>
@@ -1913,17 +1914,31 @@ function computerWarnings(info) {
     }
     return found;
 }
+/** Shows what's for an installed server in `box`, or what's for Docker. */
+function showFor(box, installed) {
+    for (const part of box.querySelectorAll('[data-with]'))
+        part.hidden = (part.dataset.with === 'installed') !== installed;
+}
 /** Fills `box` with the warnings, if there are any. */
 async function showComputer(box, current = () => true) {
     const info = await api('GET', '/v1/admin/computer');
     if (current())
         $(box).replaceChildren(...computerWarnings(info));
+    return info;
 }
-/** Says how to write the Second Copy's folder on an installed server. The page has Docker's words. */
-async function showFolderHelp(current) {
+/** The Dashboard of an installed server has its name, and nothing about publishing Church Show. */
+async function showComputerOnDashboard(current) {
+    const info = await showComputer('computer-flags', current);
+    if (!current() || !info.installed)
+        return;
+    $('server-address').textContent = info.name;
+    showFor($('page-dashboard'), true);
+}
+/** Settings has other words for an installed server than for Docker. */
+async function showSettingsFor(current) {
     const info = await api('GET', '/v1/admin/computer');
-    if (current() && info.installed)
-        $('copy-folder-help').textContent = 'Type its full path, such as E:\\Church Show Sync. The folder must be there already. For a folder on the network, type \\\\server\\share\\folder. The server can\'t see drive letters that a person set up for a network folder.';
+    if (current())
+        showFor($('page-settings'), info.installed);
 }
 function resetComputer() {
     $('computer-flags').replaceChildren();
@@ -2006,7 +2021,6 @@ async function loadHealth() {
     status.classList.toggle('green', online);
     status.classList.toggle('red', !online);
     status.textContent = online ? 'Online' : 'Can\'t reach the server';
-    $('server-address').textContent = location.host;
     for (const box of document.querySelectorAll('[data-version]')) {
         box.textContent = version && 'Version ' + version;
     }
@@ -2025,9 +2039,11 @@ async function loadCounts(current) {
         return;
     const off = accounts.filter(account => account.disabled).length;
     const admins = accounts.filter(account => account.admin && !account.disabled).length;
-    const online = devices.devices.filter(device => isOnline(device.last_seen)).length;
+    // The admin page signs in too, and isn't a computer with Church Show.
+    const computers = devices.devices.filter(device => device.app !== 'suite-admin');
+    const online = computers.filter(device => isOnline(device.last_seen)).length;
     stat('accounts', String(accounts.length), count(admins, 'admin', 'admins') + (off ? ' · ' + off + ' turned off' : ''));
-    stat('online', String(online), 'of ' + count(devices.devices.length, 'signed-in computer', 'signed-in computers'));
+    stat('online', String(online), 'of ' + count(computers.length, 'signed-in computer', 'signed-in computers'));
     stat('teams', String(teams.teams.length), '');
 }
 /** Shows a warning only while backups or the Second Copy are failing, files are lost or damaged, or a disk is too full for the next backup. */
@@ -2063,12 +2079,13 @@ onReleases(list => {
     stat('updates', String(list.length), list.length ? count(apps, 'app', 'apps') : 'Nothing is published yet.');
 });
 function showDashboard() {
+    $('server-address').textContent ||= location.host;
     void loadHealth();
     void load(dashSay, loadCounts);
     void load(dashSay, loadBackupWarning);
     void load(dashSay, loadEmailWarning);
     void load(dashSay, loadServerVersion);
-    void load(dashSay, current => showComputer('computer-flags', current));
+    void load(dashSay, showComputerOnDashboard);
     void loadReleases();
 }
 function resetDashboard() {
@@ -2081,6 +2098,7 @@ function resetDashboard() {
     resetSpace();
     resetServerVersion();
     resetComputer();
+    $('server-address').textContent = '';
     dashSay('');
 }
 
@@ -3213,8 +3231,7 @@ function showLocalState(info) {
     const facts = [fact('Status', state)];
     if (code) {
         const addresses = info.addresses.map(address => h('div', { text: address }));
-        addresses.push(h('small', { text: info.address_from_setup ? 'From the server\'s setup file (SYNC_LOCAL_ADDRESS).'
-                : 'If the server runs in Docker, set SYNC_LOCAL_ADDRESS in its setup file to that computer\'s own address.' }));
+        addresses.push(h('small', { text: info.address_from_setup ? 'From the server\'s setup file (SYNC_LOCAL_ADDRESS).' : '' }));
         if (!info.addresses.length)
             addresses.unshift(h('div', { text: 'None. The server isn\'t on a network.' }));
         facts.push(fact('Local address', ...addresses));
@@ -3582,7 +3599,7 @@ function showSettings(path) {
         c.say('');
     showEmail();
     showLocal();
-    void load(storageCard.say, showFolderHelp);
+    void load(storageCard.say, showSettingsFor);
     const still = settingsRequests.next();
     void load(storageCard.say, async (current) => {
         const page = await api('GET', settingsUrl);
@@ -3763,9 +3780,8 @@ async function showSetupIfNeeded() {
     if (!setup.needed)
         return false;
     namesServer = setup.server_name !== undefined;
-    for (const box of $('setup').querySelectorAll('[data-with]'))
-        box.hidden = (box.dataset.with === 'installed') !== namesServer;
-    $('setup-server').value = setup.server_name ?? '';
+    showFor($('setup'), namesServer);
+    $('setup-server').required = namesServer;
     if (codeFromAddress) {
         $('setup-code').value = codeFromAddress;
         $('setup-code-help').textContent = 'Filled in for you.';

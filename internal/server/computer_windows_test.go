@@ -21,11 +21,18 @@ func TestWindowsSaysHowTheComputerIsSetUp(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	n, others, err := connectedNetworks()
+	networks, err := ownNetworks()
 	if err != nil {
 		t.Error(err)
 	}
-	t.Logf("sleeps: %v. Only public networks: %v (%d public, %d others)", sleeps, public, n, others)
+	adapters, err := publicAdapters()
+	if err != nil {
+		t.Error(err)
+	}
+	if len(adapters) > 0 && len(networks) == 0 {
+		t.Errorf("no adapter in Windows's list of networks has an address: %v", adapters)
+	}
+	t.Logf("sleeps: %v. Only public networks: %v, of %+v", sleeps, public, networks)
 }
 
 func TestSecondCopyOnADriveTheServerCantSee(t *testing.T) {

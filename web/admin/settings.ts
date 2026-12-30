@@ -4,7 +4,7 @@
 
 import { $, actionButton, fact, h, messenger, sayOk, table, type Say } from './dom.js';
 import { adminAction, api, downloadFile, errorText, load, me, newest } from './api.js';
-import { showFolderHelp } from './computer.js';
+import { showSettingsFor } from './computer.js';
 import { openDialog } from './dialog.js';
 import { resetEmail, showEmail } from './email.js';
 import { bytes, count, when } from './format.js';
@@ -225,7 +225,7 @@ export function showSettings(path: string[]): void {
   for (const c of settingCards) c.say('');
   showEmail();
   showLocal();
-  void load(storageCard.say, showFolderHelp);
+  void load(storageCard.say, showSettingsFor);
   const still = settingsRequests.next();
   void load(storageCard.say, async current => {
     const page = await api<SettingsPage>('GET', settingsUrl);
