@@ -17,7 +17,7 @@ $failed = [Collections.Generic.List[string]]::new()
 # Goes on after a failure, so one try finds as much as it can.
 function Check($ok, $what) { if (-not $ok) { Write-Host "FAILED: $what"; $failed.Add($what) } }
 function Msi($what, $file) {
-    $log = Join-Path $logs "msi-$((Get-ChildItem $logs).Count).log"
+    $log = $script:msiLog = Join-Path $logs "msi-$((Get-ChildItem $logs).Count).log"
     $p = Start-Process msiexec -ArgumentList $what, "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"" -Wait -PassThru
     if ($p.ExitCode -ne 0) {
         Select-String -Path $log -Pattern 'error \d+|return value 3|Return value 3' -Context 12, 2 | Select-Object -First 6 | Out-Host
@@ -58,8 +58,8 @@ try {
     Check ($s.State -eq 'Running' -and $s.StartMode -eq 'Auto' -and $s.StartName -eq 'NT SERVICE\ChurchShowSync') "the service is $($s | Out-String)"
     Check ((sc.exe qfailure ChurchShowSync | Out-String) -match '(?s)RESTART.*RESTART.*RESTART') 'the service does not start again after a crash'
     Check ((sc.exe qfailureflag ChurchShowSync | Out-String) -match 'TRUE') 'the service does not start again after an error'
-    $time = sc.exe qpreshutdown ChurchShowSync | Out-String
-    Check ($time -match '20000') "the service gets another time when Windows shuts down: $time"
+    $time = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\ChurchShowSync).PreshutdownTimeout
+    Check ($time -eq 20000) "the service gets another time when Windows shuts down: $time"
     Check-Closed
     $rules = Get-NetFirewallRule -DisplayName 'Church Show Sync, *'
     Check ($rules.Count -eq 2 -and -not ($rules | Where-Object { "$($_.Profile)" -notin 'Private', 'Domain' })) "the firewall rules are $($rules | Out-String)"
@@ -169,6 +169,7 @@ try {
     Write-Host $_
     Write-Host '-- the service'; Get-CimInstance Win32_Service -Filter "Name='ChurchShowSync'" | Format-List State, ExitCode, ServiceSpecificExitCode, StartName, PathName | Out-Host
     Write-Host '-- its log'; Get-Content "$data\logs\server.log" -Tail 25 -ErrorAction SilentlyContinue | Where-Object { $_ -notlike '*Setup Code*' } | Out-Host
+    Write-Host '-- Windows Installer'; Select-String -Path $msiLog -Pattern 'AfterInstall|OpenIt|1722|ExecServiceControl|ServiceControl|RemoveExistingProducts|return value [^1]' -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { $_.Line } | Out-Host
     Write-Host "-- Windows's event log"; try { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Church Show Sync' } -MaxEvents 5 | Format-List TimeCreated, Message | Out-Host } catch { Write-Host 'nothing' }
     exit 1
 }
