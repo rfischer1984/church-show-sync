@@ -123,6 +123,10 @@ Don't forward port 47811 on your router. The server turns away visitors from out
 
 ### Connect a computer that isn't signed in yet
 
+If your server has a web address, type that in Church Show, as under [Connect Church Show](#connect-church-show). The computer finds the local address by itself, and people can sign in from anywhere.
+
+If it has none:
+
 1. In Church Show, open Settings and choose Account.
 2. Pick the server from the list. If it isn't there, type its local address. A server in Docker isn't listed, because its announcement doesn't leave the container.
 3. Compare the Server Code with the one on the admin page, or in the server's log. Only continue if they match.
@@ -149,6 +153,14 @@ A server without a web address needs no Caddy and no open ports to the internet.
 4. In a browser on that computer, open `http://localhost:8099/admin` and make your admin account with the Setup Code from the log.
 
 The admin page then opens only on that computer. If it has no screen, make the first admin with the command under [Set it up with Docker](#set-it-up-with-docker), and find the Server Code in the log. An admin can add accounts and reset passwords in Church Show on any computer.
+
+### Add a web address later
+
+1. In `compose.yaml`, put the `caddy` service back, or download the file again and add your Local Connections lines to it.
+2. Add `SYNC_DOMAIN` to `.env`, point the address to the server and open ports 80 and 443, as under [Set it up with Docker](#set-it-up-with-docker). Then run `docker compose up -d`.
+3. On the admin page, open Settings, type the address under Local Connections and choose **Save**.
+
+Each computer learns the address the next time it connects on your own network. Until then it works only there. Signing in and changing a password still need your own network on those computers.
 
 ## Back up and restore
 
