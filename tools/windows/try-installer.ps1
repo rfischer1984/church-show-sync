@@ -113,7 +113,7 @@ try {
     $copyTo = @{ Uri = "$site/v1/admin/second-copy"; Method = 'Put'; ContentType = 'application/json'; Body = (@{ folder = $folder } | ConvertTo-Json); SkipHttpErrorCheck = $true }
     $r = Invoke-WebRequest @copyTo -Headers @{ Authorization = "Bearer $(SignIn)" }
     Check ($r.StatusCode -eq 400 -and $r.Content -like '*SYNC_BACKUP_COPY_USER*') "without the password: $($r.StatusCode) $($r.Content)"
-    "SYNC_BACKUP_COPY_USER=$env:COMPUTERNAME\$keeper`nSYNC_BACKUP_COPY_PASSWORD=$keeperPassword" | Set-Content "$data\server.env" -Encoding utf8NoBOM
+    "SYNC_BACKUP_COPY_USER=$env:COMPUTERNAME\$keeper`nSYNC_BACKUP_COPY_PASSWORD=$keeperPassword`nSYNC_BACKUP_COPY_DIR=$folder" | Set-Content "$data\server.env" -Encoding utf8NoBOM
     Restart-Service ChurchShowSync; Get-Running | Out-Null
     $r = Invoke-WebRequest @copyTo -Headers @{ Authorization = "Bearer $(SignIn)" }
     Check ($r.StatusCode -eq 200) "with the password: $($r.StatusCode) $($r.Content)"
@@ -123,6 +123,8 @@ try {
 
     Say 'Updating, with rights that somebody changed'
     icacls "$data\sync.sqlite" /grant '*S-1-1-0:R' | Out-Null
+    # An open Services window holds the service like this.
+    $window = [ServiceProcess.ServiceController]::new('ChurchShowSync'); $window.ServiceHandle | Out-Null
     Msi '/i' $Now
     Get-Running | Out-Null; Check-Closed; Check-Library
     $left = (Get-Acl "$data\sync.sqlite").Access | Where-Object { -not $_.IsInherited }
@@ -134,6 +136,7 @@ try {
     Msi '/i' $Before; Get-Running | Out-Null; Check-Library
     Check (Test-Path $program) 'going back left no program'
     Msi '/i' $Now; Get-Running | Out-Null; Check-Library
+    $window.Close()
 
     Say 'Repairing it'
     Stop-Service ChurchShowSync; Remove-Item $program
@@ -167,6 +170,16 @@ try {
     Msi '/i' $Now
     Check ((Get-Service ChurchShowSync).Status -ne 'Running') 'the server uses a folder that belongs to somebody else'
     Check (-not (Test-Path "$data\sync.sqlite")) 'the server wrote into it'
+    Msi '/x' $Now
+
+    Say 'A link that somebody put there first'
+    Remove-Item $data -Recurse -Force
+    $theirs = Join-Path $env:SystemDrive 'try-theirs'; New-Item -ItemType Directory $theirs | Out-Null
+    New-Item -ItemType Junction $data -Target $theirs | Out-Null
+    $before = (Get-Acl $theirs).Sddl
+    Msi '/i' $Now
+    Check ((Get-Service ChurchShowSync).Status -ne 'Running') 'the server follows a link to somebody else''s folder'
+    Check (-not (Get-ChildItem $theirs) -and (Get-Acl $theirs).Sddl -eq $before) 'the installer changed what the link leads to'
     Msi '/x' $Now
     if ($failed.Count) { throw "FAILED: $($failed.Count) checks" }
     Write-Host "== All passed, $version"

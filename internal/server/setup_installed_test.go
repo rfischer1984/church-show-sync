@@ -57,6 +57,7 @@ func (s *installedServer) ask(method, path, token string, body any) (int, map[st
 	s.t.Helper()
 	b, _ := json.Marshal(body)
 	r := httptest.NewRequest(method, path, strings.NewReader(string(b)))
+	r.Host = "127.0.0.1:8099"
 	r.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)

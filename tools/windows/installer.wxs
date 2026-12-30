@@ -9,7 +9,9 @@
 
     <!-- A newer installer updates, and an older one goes back. The program is always replaced, also
          by an older one: Windows decides that before the installed version is removed. -->
-    <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize" />
+    <!-- The new one goes over the old one, so the service stays. Removing it first would leave none when
+         something, such as an open Services window, still holds it. -->
+    <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallExecute" />
     <Property Id="REINSTALLMODE" Value="amus" />
 
     <Property Id="WINDOWSBUILD">
@@ -60,7 +62,9 @@
     </Feature>
 
     <!-- The data folder isn't in here, so uninstalling can't remove it. -->
-    <CustomAction Id="AfterInstall" FileRef="ServerProgram" ExeCommand="after-install" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Without a window: this one has every right on the computer, and a window could be used. -->
+    <SetProperty Id="AfterInstall" Value="&quot;[#ServerProgram]&quot; after-install" Before="AfterInstall" Sequence="execute" />
+    <CustomAction Id="AfterInstall" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="ignore" />
     <!-- As the person who installed it, without administrator rights: it opens their browser. -->
     <CustomAction Id="OpenIt" FileRef="OpenerProgram" ExeCommand="" Impersonate="yes" Return="asyncNoWait" />
     <InstallExecuteSequence>

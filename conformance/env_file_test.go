@@ -42,8 +42,8 @@ func TestBadServerEnvIsNamed(t *testing.T) {
 	s := newT(t)
 	s.stop()
 	for text, want := range map[string]string{
-		"# fine\n\nSYNC_LOCAL: on\n":            `line 3 must be like SYNC_QUOTA_MB=100, not "SYNC_LOCAL: on"`,
-		"SYNC_LOCAL=on\nPATH=/bin\n":            `line 2 must be like SYNC_QUOTA_MB=100, not "PATH=/bin"`,
+		"# fine\n\nSYNC_LOCAL: on\n":            `line 3 must be like SYNC_QUOTA_MB=100`,
+		"SYNC_LOCAL=on\nPATH=/bin\n":            `line 2 must be like SYNC_QUOTA_MB=100`,
 		"SYNC_LOCAL=on\n\nSYNC_LOCAL=off\n":     "line 3 sets SYNC_LOCAL again",
 		"SYNC_DATA=/elsewhere\n":                "line 1: SYNC_DATA can't be set here, because this file is in the data folder",
 		"\xff\xfeS\x00Y\x00N\x00C\x00":          "save it as UTF-8",

@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,11 +103,20 @@ func setupNeeded(a *App, w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	answer := SetupNeeded{Needed: open}
-	if open && a.Config.Installed {
+	// The name is only for the page on this computer. Another site can lead its own name here.
+	if open && a.Config.Installed && isLoopbackHost(r.Host) {
 		answer.ServerName = a.serverName()
 	}
 	writeJSON(w, http.StatusOK, answer)
 	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip, err := netip.ParseAddr(host)
+	return host == "localhost" || err == nil && ip.IsLoopback()
 }
 
 // plainCode is a typed code without its spaces and dashes, in capitals.

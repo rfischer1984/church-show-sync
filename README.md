@@ -43,12 +43,15 @@ Other things to know:
 
 Make a folder on a USB drive, such as `E:\Church Show Sync`. On the admin page, open Settings, type the folder under Second Copy and choose **Use This Folder**.
 
+Everyone who uses the computer can usually open a USB drive, and so can whoever finds it. The copy holds everyone's libraries and password hashes. If others use the computer without being administrators, use a folder on a NAS instead.
+
 For a folder on another computer or a NAS, type its full path, such as `\\nas\backups\church-show`. The server can't see drive letters that a person set up for a network folder. If the folder needs a name and password:
 
 1. Make an account on the NAS that can open only that folder.
 2. Open Notepad with **Run as administrator** and type these lines, with your own account:
 
    ```sh
+   SYNC_BACKUP_COPY_DIR=\\nas\backups\church-show
    SYNC_BACKUP_COPY_USER=nas\churchbackup
    SYNC_BACKUP_COPY_PASSWORD=its password
    ```
@@ -59,7 +62,7 @@ For a folder on another computer or a NAS, type its full path, such as `\\nas\ba
    C:\ProgramData\Church Show Sync\server.env
    ```
 
-4. Restart the computer, and choose the folder on the admin page.
+4. Restart the computer. The Second Copy then uses that folder, unless you chose another on the admin page. In that case, choose this one there.
 
 The password is stored as you typed it. Only the server and administrators can open the file.
 

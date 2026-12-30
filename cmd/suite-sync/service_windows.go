@@ -4,6 +4,7 @@ package main
 // a file in the data folder, and what stops the server from starting also goes to the event log.
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -127,9 +128,9 @@ func (s service) Execute(_ []string, asked <-chan svc.ChangeRequest, say chan<- 
 
 func serveAsService(ready func() (stop <-chan struct{})) error {
 	data := server.DataFolder()
-	also, refused := server.CheckDataFolder(data)
-	if _, err := os.Stat(data); err != nil {
-		return refused // no folder, so no log in it
+	notes, refused := server.CheckDataFolder(data)
+	if _, err := os.Stat(data); err != nil || errors.Is(refused, server.ErrNotOurFolder) {
+		return refused // there's no folder for a log
 	}
 	log, err := server.OpenLogFile(data)
 	if err != nil {
@@ -142,8 +143,8 @@ func serveAsService(ready func() (stop <-chan struct{})) error {
 	if refused != nil {
 		return refused
 	}
-	for _, who := range also {
-		slog.Warn(who + ". Everything the server keeps is in there")
+	for _, note := range notes {
+		slog.Warn(note)
 	}
 	keepCrashes(filepath.Join(filepath.Dir(log.Path()), "crash.log"))
 	config, err := server.ConfigFromEnv()

@@ -17,7 +17,8 @@ var addConnection = windows.NewLazySystemDLL("mpr.dll").NewProc("WNetAddConnecti
 // otherwise. Windows remembers it until the service stops.
 func signInToShare(cfg *Config, folder string) (tried bool, err error) {
 	share := filepath.VolumeName(folder)
-	if cfg.BackupCopyUser == "" || !strings.HasPrefix(share, `\\`) || strings.HasPrefix(share, `\\?`) || strings.HasPrefix(share, `\\.`) {
+	// Only the share that server.env names gets the password. The admin page can name any computer.
+	if cfg.BackupCopyUser == "" || !strings.EqualFold(share, filepath.VolumeName(cfg.BackupCopyDir)) || !strings.HasPrefix(share, `\\`) || strings.HasPrefix(share, `\\?`) || strings.HasPrefix(share, `\\.`) {
 		return false, nil
 	}
 	name, err1 := windows.UTF16PtrFromString(share)

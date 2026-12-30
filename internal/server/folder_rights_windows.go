@@ -29,13 +29,14 @@ const (
 	sidOwnerRights    = "S-1-3-4"
 )
 
-// CheckDataFolder is an error when ordinary users of this computer can open the data folder or
-// something directly in it. A file that was moved here keeps its own list, and one that lets people
-// in can be opened although the folder is closed to them.
+// CheckDataFolder is an error when ordinary users of this computer can open the data folder.
+// Something directly in it that they can open is closed to them: a file that was moved here keeps
+// its own list, and can be opened although the folder is closed.
 //
-// also names single people who were let in. An administrator did that, maybe with Continue when
-// Explorer asked, so it isn't a reason to leave a church without its server.
-func CheckDataFolder(data string) (also []string, err error) {
+// notes are for the log: what was closed, and single people who were let in. An administrator let
+// them in, maybe with Continue when Explorer asked, so it isn't a reason to leave a church without
+// its server.
+func CheckDataFolder(data string) (notes []string, err error) {
 	if err := checkInstalledFolder(data); err != nil {
 		return nil, err
 	}
@@ -43,62 +44,84 @@ func CheckDataFolder(data string) (also []string, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("can't tell which account the server has: %w", err)
 	}
-	own := me.User.Sid.String()
-	trusted := []string{sidSystem, sidAdministrators, own}
-	account := accountName(me.User.Sid)
+	service := me.User.Sid
+	trusted := []string{sidSystem, sidAdministrators, service.String()}
+	info, err := os.Lstat(data)
+	if err != nil {
+		return nil, fmt.Errorf("can't open the server's data folder: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		return nil, notOurs(data, "is a link to another place")
+	}
+	sd, err := windows.GetNamedSecurityInfo(data, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, fmt.Errorf("can't read who may open %s: %w", data, err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return nil, fmt.Errorf("can't read who owns %s: %w", data, err)
+	}
+	if !slices.Contains(trusted, owner.String()) {
+		return nil, notOurs(data, "belongs to "+accountName(owner))
+	}
+	groups, people, err := letIn(sd, trusted)
+	if err != nil {
+		return nil, fmt.Errorf("can't read who may open %s: %w", data, err)
+	}
+	if len(groups) > 0 {
+		return nil, fmt.Errorf("other people who use this computer could read the accounts, the server's key and everyone's files, so the server didn't start: %s can open %s. Run the installer again and choose Repair",
+			names(groups), data)
+	}
+	if len(people) > 0 {
+		notes = append(notes, names(people)+" can open "+data+". Everything the server keeps is in there")
+	}
 	entries, err := os.ReadDir(data)
 	if err != nil {
 		return nil, fmt.Errorf("can't open the server's data folder: %w", err)
 	}
-	paths := []string{data}
 	for _, e := range entries {
-		paths = append(paths, filepath.Join(data, e.Name()))
-	}
-	for i, path := range paths {
-		sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+		path := filepath.Join(data, e.Name())
+		sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // gone since
 		}
 		if err != nil {
 			return nil, fmt.Errorf("can't read who may open %s: %w", path, err)
 		}
-		fix := fmt.Sprintf(`icacls "%s" /reset /T`, path)
-		if i == 0 {
-			fix = fmt.Sprintf(`icacls "%s" /inheritance:r /grant:r "*%s:(OI)(CI)F" "*%s:(OI)(CI)F" "%s:(OI)(CI)F"`, path, sidSystem, sidAdministrators, account)
-			owner, _, err := sd.Owner()
-			if err != nil {
-				return nil, fmt.Errorf("can't read who owns %s: %w", path, err)
-			}
-			if !slices.Contains(trusted, owner.String()) {
-				// An owner can always change the list. Anybody can make a folder in ProgramData before
-				// the installer does.
-				return nil, fmt.Errorf("the server didn't start, because the data folder %s belongs to %s, who could read and change everything in it. If you know that the folder is right, open a terminal with Run as administrator, run this, and then run the installer again: %s",
-					path, accountName(owner), fmt.Sprintf(`icacls "%s" /setowner *%s`, path, sidAdministrators))
-			}
-		}
 		groups, people, err := letIn(sd, trusted)
 		if err != nil {
 			return nil, fmt.Errorf("can't read who may open %s: %w", path, err)
 		}
 		if len(groups) > 0 {
-			var names []string
-			for _, sid := range groups {
-				names = append(names, accountName(sid))
-				if i == 0 {
-					fix += " /remove:g *" + sid.String()
-				}
+			err := errors.New("it's a link to another place")
+			if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+				err = closeAgain(path, service)
 			}
-			return nil, tooOpen(path, strings.Join(names, ", "), fix)
-		}
-		for _, sid := range people {
-			also = append(also, accountName(sid)+" can open "+path)
+			if err != nil {
+				return nil, fmt.Errorf("other people who use this computer could read what the server keeps, so it didn't start: %s can open %s, and the server can't change that: %w. Run the installer again and choose Repair",
+					names(groups), path, err)
+			}
+			notes = append(notes, names(groups)+" could open "+path+", so the server closed it to them")
+		} else if len(people) > 0 {
+			notes = append(notes, names(people)+" can open "+path)
 		}
 	}
-	return also, nil
+	return notes, nil
 }
 
-func tooOpen(path, who, fix string) error {
-	return fmt.Errorf("other people who use this computer could read the accounts, the server's key and everyone's files, so the server didn't start: %s can open %s. Run the installer again to repair that. Or open a terminal with Run as administrator, run this, and start the server again: %s", who, path, fix)
+// notOurs: anybody can make a folder in ProgramData before the installer does, with a database and
+// an admin of their own in it.
+func notOurs(data, why string) error {
+	return fmt.Errorf("the server didn't start, because the data folder %s %s, so somebody else could read and change everything in it: %w. If you don't know where it's from, rename it and run the installer again. If you put it there yourself, open a terminal with Run as administrator, run this, and then run the installer again: %s",
+		data, why, ErrNotOurFolder, fmt.Sprintf(`icacls "%s" /setowner *%s`, data, sidAdministrators))
+}
+
+func names(accounts []*windows.SID) string {
+	var all []string
+	for _, sid := range accounts {
+		all = append(all, accountName(sid))
+	}
+	return strings.Join(all, ", ")
 }
 
 // letIn is who a list lets in beside the trusted ones: groups of people, and single accounts.

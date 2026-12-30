@@ -305,27 +305,87 @@ func TestWindowsService(t *testing.T) {
 			t.Skip("Wine keeps no list of who may open a folder")
 		}
 		s.closed("(A;OICI;GR;;;BU)") // the computer's users
-		if said := s.refused(); !strings.Contains(said, "can open "+strings.ReplaceAll(s.data(), `\`, `\\`)) || !strings.Contains(said, "icacls") {
+		if said := s.refused(); !strings.Contains(said, "can open "+strings.ReplaceAll(s.data(), `\`, `\\`)) {
 			t.Fatalf("the log: %s", said)
 		}
 		event, err := exec.Command("wevtutil", "qe", "Application", "/c:1", "/rd:true", "/f:xml", "/q:*[System[Provider[@Name='Church Show Sync']]]").CombinedOutput()
 		if err != nil || !strings.Contains(string(event), "Run the installer again") {
 			t.Fatalf("Windows's event log: %v: %s", err, event)
 		}
-		// And now a file that was moved here with its own list.
+		// A file that was moved here with its own list: the server closes it by itself.
 		s.closed("")
+		const everybody = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GR;;;WD)"
 		db := filepath.Join(s.data(), "sync.sqlite")
-		s.mayOpen(db, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GR;;;WD)")
-		if said := s.refused(); !strings.Contains(said, `sync.sqlite`) {
-			t.Fatalf("the log: %s", said)
-		}
-		s.closed("")
-		if err := os.Remove(db); err != nil {
-			t.Fatal(err)
-		}
+		s.mayOpen(db, everybody)
 		s.running()
 		s.end()
+		if list := rights(t, db); strings.Contains(list, ";WD)") || !strings.Contains(s.logged(), "could open") {
+			t.Fatalf("%s. The log: %s", list, s.logged())
+		}
+		// What the installer does repairs all of it, also deeper.
+		deep := filepath.Join(s.data(), "blobs")
+		s.mayOpen(deep, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GR;;;WD)")
+		s.mayOpen(db, everybody)
+		s.closed("(A;OICI;GR;;;BU)")
+		if out, err := s.command("", "after-install"); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		expect(t, s.call("GET", "/health", "", nil), 200, "the installer starts it")
+		s.end()
+		for _, path := range []string{s.data(), db, deep} {
+			if list := rights(t, path); strings.Contains(list, ";WD)") || strings.Contains(list, ";BU)") {
+				t.Errorf("%s: %s", path, list)
+			}
+		}
+		_ = filepath.WalkDir(deep, func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				t.Error(err)
+			} else if list := rights(t, path); strings.Contains(list, ";WD)") {
+				t.Errorf("%s: %s", path, list)
+			}
+			return nil
+		})
 	})
+
+	t.Run("a link in the data folder's place", func(t *testing.T) {
+		s.in(t)
+		s.end()
+		away, target := s.data()+" away", filepath.Join(s.dir, "somebody's")
+		if err := os.Mkdir(target, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(s.data(), away); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", s.data(), target).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		defer func() {
+			if err := errors.Join(os.Remove(s.data()), os.Rename(away, s.data())); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		before := rights(t, target)
+		if out, err := s.command("", "after-install"); err == nil || !strings.Contains(out, "isn't an ordinary folder") {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if now := s.begin(); now.State != svc.Stopped {
+			t.Fatalf("the service uses it: %+v", now)
+		}
+		left, err := os.ReadDir(target)
+		if err != nil || len(left) != 0 || rights(t, target) != before {
+			t.Fatalf("something was changed there: %v, %v", left, err)
+		}
+	})
+}
+
+func rights(t *testing.T, path string) string {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
 }
 
 // command runs a command of the installed program, as a person in a terminal does.

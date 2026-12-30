@@ -50,7 +50,7 @@ func parseEnvFile(b []byte) (map[string]string, error) {
 		key, value, ok := strings.Cut(line, "=")
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		if !ok || !strings.HasPrefix(key, "SYNC_") || strings.ContainsAny(key, " \t\"'") {
-			return nil, fmt.Errorf("line %d must be like SYNC_QUOTA_MB=100, not \"%s\"", i+1, line)
+			return nil, fmt.Errorf("line %d must be like SYNC_QUOTA_MB=100", i+1) // not the line, which may have a password
 		}
 		if key == "SYNC_DATA" {
 			return nil, fmt.Errorf("line %d: SYNC_DATA can't be set here, because this file is in the data folder", i+1)

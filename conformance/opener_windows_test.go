@@ -135,6 +135,13 @@ func TestStartMenu(t *testing.T) {
 	}
 	eq(t, s.call("GET", setupURL, "", nil).V, M{"needed": true, "server_name": name})
 	first := firstAdmin("pat@x.org", code)
+	// A page of another site that leads its name to this computer.
+	req, err := http.NewRequest("GET", s.url(setupURL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "church.example:8099"
+	eq(t, send(req).V, M{"needed": true})
 	first["server_name"] = "Grace Church"
 	r := s.json("POST", setupURL, "", first)
 	expect(t, r, 201, "make the first admin")

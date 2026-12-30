@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"suitesync/internal/installation"
 	"suitesync/internal/server"
 )
 
@@ -41,22 +42,22 @@ func afterInstall() error {
 		return fmt.Errorf("can't reach Windows's list of services: %w", err)
 	}
 	defer m.Disconnect()
-	s, err := m.OpenService(server.ServiceName)
+	s, err := m.OpenService(installation.ServiceName)
 	if err != nil {
 		return fmt.Errorf("the service isn't there: %w", err)
 	}
 	defer s.Close()
-	if err := setService(s); err != nil {
-		return err
-	}
-	account, _, _, err := windows.LookupSID("", `NT SERVICE\`+server.ServiceName)
+	settings := setService(s) // the server runs without them too
+	account, _, _, err := windows.LookupSID("", `NT SERVICE\`+installation.ServiceName)
 	if err != nil {
-		return fmt.Errorf("the service has no account: %w", err)
+		return errors.Join(settings, fmt.Errorf("the service has no account: %w", err))
 	}
-	// Even when this fails: the server checks the folder too, and its log and the event log say why
-	// it doesn't start.
-	closed := server.CloseDataFolder(server.DataFolder(), account)
-	return errors.Join(closed, start(s))
+	// Not SYNC_DATA: this has every right on the computer, and gives all that's in the folder to the
+	// server.
+	if err := server.CloseDataFolder(installation.DataFolder(), account); err != nil {
+		return errors.Join(settings, err)
+	}
+	return errors.Join(settings, start(s))
 }
 
 // setService sets what the installer's own table for services can't.
